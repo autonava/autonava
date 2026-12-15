@@ -38,8 +38,10 @@ The current source is available from GitHub. The npm package has **not yet been 
 ## Requirements
 
 - Node.js 22 or newer (uses Node's built-in WebSocket API).
-- Chromium installed locally.
+- Google Chrome or Chromium installed locally.
 - npm.
+
+On Windows, AutoNava automatically checks the standard Google Chrome locations under Program Files and LocalAppData. For a custom Chromium build or a non-standard installation, set `CHROMIUM_PATH` or pass `executablePath` to `AutoNavaBrowser.launch()`.
 
 ## Build and test from source
 

@@ -18,9 +18,9 @@
     "test:recorder": "npm run build && node tests/recorder-smoke.mjs",
     "test:replay": "npm run build && node tests/replay-smoke.mjs",
     "test:dom": "npm run build && node tests/dom-v05-smoke.mjs",
-    "test:all": "npm run build && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs && node tests/tab-management-smoke.mjs",
+    "test:all": "npm run build && node tests/chromium-launcher-smoke.mjs && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs",
     "prepublishOnly": "npm run test:all",
-    "test:tabs": "npm run build && node tests/tab-management-smoke.mjs"
+    "test:launcher": "npm run build && node tests/chromium-launcher-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

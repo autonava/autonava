@@ -25,6 +25,15 @@ All notable AutoNava changes are documented here.
 ## [Unreleased]
 
 ### Fixed
+- Automatically detect Google Chrome in standard Windows installation locations when no executable path override is configured.
+- Show actionable setup guidance if Chrome is not found on Windows.
+
+### Tests
+- Cover Windows Program Files, Program Files (x86), LocalAppData, explicit executable overrides and environment variable precedence.
+
+## [Unreleased]
+
+### Fixed
 - Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
 
 ## [0.5.0-alpha.1] - 2026-12-15

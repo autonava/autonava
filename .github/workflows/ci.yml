@@ -48,6 +48,9 @@ jobs:
       - name: Build TypeScript
         run: npm run build
 
+      - name: Test Chromium executable resolution
+        run: node tests/chromium-launcher-smoke.mjs
+
       - name: Run recorder tests
         run: node tests/recorder-smoke.mjs
 
