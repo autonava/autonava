@@ -1,18 +1,64 @@
 name: CI
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
 permissions:
   contents: read
+
+concurrency:
+  group: autonava-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  chromium-tests:
+    name: Chromium / Node.js 22
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHROMIUM_PATH: ${{ steps.chrome.outputs.chrome-path }}
+      AUTONAVA_HEADLESS: "true"
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
+
+      - name: Install stable Chrome
+        id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build TypeScript
+        run: npm run build
+
+      - name: Run recorder tests
+        run: node tests/recorder-smoke.mjs
+
+      - name: Run workflow replay tests
+        run: node tests/replay-smoke.mjs
+
+      - name: Run DOM and wait tests
+        run: node tests/dom-v05-smoke.mjs
+
+      - name: Upload failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonava-failure-evidence
+          path: |
+            autonava-failures/
+            autonava-replay-smoke-report.html
+            *.png
+          if-no-files-found: ignore
