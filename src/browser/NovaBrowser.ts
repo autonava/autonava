@@ -16,10 +16,20 @@ export interface NavigationWaitOptions {
   timeoutMs?: number;
 }
 
+export interface BrowserPageInfo {
+  targetId: string;
+  type: string;
+  title: string;
+  url: string;
+  attached?: boolean;
+  browserContextId?: string;
+}
+
 export class NovaBrowser {
   private readonly launcher = new ChromiumLauncher();
   private readonly cdp = new CdpClient();
   private sessionId!: string;
+  private targetId!: string;
   private contextId!: number;
   private mainFrameId!: string;
   private mainFrameLoaderId?: string;
@@ -44,13 +54,7 @@ export class NovaBrowser {
         const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
         page = { targetId: created.targetId, type: 'page' };
       }
-      const attached = await this.cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
-      this.sessionId = attached.sessionId;
-      await this.cdp.send('Page.enable', {}, this.sessionId);
-      await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
-      await this.cdp.send('Runtime.enable', {}, this.sessionId);
-      await this.refreshExecutionContext();
-      this.initializeEngines();
+      await this.activatePage(page.targetId);
     } catch (error) {
       await this.close().catch(() => undefined);
       throw error;
@@ -72,6 +76,97 @@ export class NovaBrowser {
       frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
     }, this.sessionId);
     this.contextId = world.executionContextId;
+  }
+
+  private async activatePage(targetId: string): Promise<void> {
+    if (this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before switching browser tabs');
+    }
+
+    if (this.sessionId) {
+      await this.cdp.send('Target.detachFromTarget', { sessionId: this.sessionId }).catch(() => undefined);
+    }
+
+    const attached = await this.cdp.send<{ sessionId: string }>(
+      'Target.attachToTarget',
+      { targetId, flatten: true }
+    );
+    this.sessionId = attached.sessionId;
+    this.targetId = targetId;
+    this.recorder = undefined;
+
+    await this.cdp.send('Page.enable', {}, this.sessionId);
+    await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
+    await this.cdp.send('Runtime.enable', {}, this.sessionId);
+    await this.refreshExecutionContext();
+    this.initializeEngines();
+  }
+
+  /** Return the currently open page targets managed by this Chromium instance. */
+  async listPages(): Promise<BrowserPageInfo[]> {
+    const result = await this.cdp.send<{ targetInfos: BrowserPageInfo[] }>('Target.getTargets');
+    return result.targetInfos.filter(target => target.type === 'page');
+  }
+
+  /** The CDP target ID of the tab currently controlled by this AutoNavaBrowser. */
+  activePageId(): string {
+    return this.targetId;
+  }
+
+  /** Create a new tab and make it the active tab controlled by AutoNavaBrowser. */
+  async newPage(url = 'about:blank'): Promise<string> {
+    if (this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before opening another browser tab');
+    }
+    const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url });
+    await this.activatePage(created.targetId);
+    return created.targetId;
+  }
+
+  /** Switch the active AutoNava page session to an already-open tab. */
+  async switchPage(targetId: string): Promise<void> {
+    if (!targetId.trim()) throw new Error('A non-empty page target ID is required');
+    if (targetId === this.targetId) return;
+    const pages = await this.listPages();
+    if (!pages.some(page => page.targetId === targetId)) {
+      throw new Error(`No open page found for target ID: ${targetId}`);
+    }
+    await this.activatePage(targetId);
+  }
+
+  /**
+   * Close a tab. If it was active, AutoNava selects another open tab or creates
+   * a replacement blank tab so the browser instance remains usable.
+   */
+  async closePage(targetId = this.targetId): Promise<void> {
+    if (!targetId) throw new Error('No active page to close');
+    if (targetId === this.targetId && this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before closing its browser tab');
+    }
+
+    const pages = await this.listPages();
+    if (!pages.some(page => page.targetId === targetId)) {
+      throw new Error(`No open page found for target ID: ${targetId}`);
+    }
+
+    const wasActive = targetId === this.targetId;
+    const closed = await this.cdp.send<{ success: boolean }>('Target.closeTarget', { targetId });
+    if (!closed.success) throw new Error(`Chromium refused to close page: ${targetId}`);
+    if (!wasActive) return;
+
+    // Chromium has already detached the session as part of closing the target.
+    this.sessionId = undefined as unknown as string;
+    this.targetId = undefined as unknown as string;
+    this.contextId = undefined as unknown as number;
+    this.recorder = undefined;
+
+    const nextPage = pages.find(page => page.targetId !== targetId);
+    if (nextPage) {
+      await this.activatePage(nextPage.targetId);
+    } else {
+      const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+      await this.activatePage(created.targetId);
+    }
   }
 
   async open(url: string): Promise<void> {
