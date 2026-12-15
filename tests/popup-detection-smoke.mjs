@@ -5,7 +5,7 @@ const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
   const openerId = browser.activePageId();
   await browser.setContent(`<!doctype html><html><body>
-    <a id="open-popup" href="about:blank" target="_blank" rel="opener">Open popup</a>
+    <a id="open-popup" href="about:blank" target="_blank">Open popup</a>
   </body></html>`);
 
   // A popup wait must be armed before the click that creates the new page.
