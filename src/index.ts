@@ -1,0 +1,15 @@
+export { NovaBrowser, NovaBrowser as AutoNavaBrowser } from './browser/NovaBrowser.js';
+export type { NovaLaunchOptions, NovaLaunchOptions as AutoNavaLaunchOptions } from './browser/NovaBrowser.js';
+export type { Locator, ElementMatch } from './dom/LocatorEngine.js';
+
+export { DOMCaptureEngine } from './dom/DOMCaptureEngine.js';
+export type { CaptureOptions, ElementCapture, LocatorCandidate, DomNodeSummary } from './dom/DOMCaptureEngine.js';
+
+export { NovaRecorder } from './recorder/Recorder.js';
+export type { RecorderOptions, RecordedStep, RecordedAction, RecordedLocator } from './recorder/Recorder.js';
+
+export { WorkflowExecutor } from './executor/WorkflowExecutor.js';
+export { validateWorkflow } from './executor/Workflow.js';
+export { generateHtmlReport } from './reporting/HtmlReport.js';
+export type { NovaWorkflow } from './executor/Workflow.js';
+export type { ReplayOptions, ReplayResult, StepResult } from './executor/WorkflowExecutor.js';

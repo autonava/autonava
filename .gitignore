@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.png
+.env
+autonava-recording.json
+.env.*
+coverage/
+*.log
+.DS_Store
+.vscode/
+.idea/
