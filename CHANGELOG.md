@@ -4,6 +4,15 @@ All notable AutoNava changes are documented here.
 
 ## [Unreleased]
 
+### Added
+- Main-frame navigation waiting for document commits, DOM content readiness and load completion.
+- Same-document SPA route change detection for hash and History API navigation.
+
+### Fixed
+- Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
+
+## [Unreleased]
+
 ### Fixed
 - Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
 
