@@ -52,7 +52,7 @@ export class ChromiumLauncher {
       stderr = (stderr + String(chunk)).slice(-12000);
       // Newer Chrome for Testing builds may announce the browser endpoint on stderr
       // without creating DevToolsActivePort. Keep this as a standards-compatible fallback.
-      const announced = stderr.match(/DevTools listening on (ws:\/\/[^\\s]+)/);
+      const announced = stderr.match(/DevTools listening on (ws:\/\/\\S+)/);
       if (announced?.[1]) this.browserWebSocketUrl = announced[1];
     });
 
