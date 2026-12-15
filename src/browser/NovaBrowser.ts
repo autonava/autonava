@@ -1,0 +1,182 @@
+import { ChromiumLauncher, type ChromiumLaunchOptions } from './ChromiumLauncher.js';
+import { CdpClient } from '../cdp/CdpClient.js';
+import { LocatorEngine, type Locator } from '../dom/LocatorEngine.js';
+import { InputEngine } from '../input/InputEngine.js';
+import { DOMCaptureEngine, type CaptureOptions, type ElementCapture } from '../dom/DOMCaptureEngine.js';
+import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { writeFile } from 'node:fs/promises';
+
+export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
+
+export class NovaBrowser {
+  private readonly launcher = new ChromiumLauncher();
+  private readonly cdp = new CdpClient();
+  private sessionId!: string;
+  private contextId!: number;
+  private locators!: LocatorEngine;
+  private input!: InputEngine;
+  private domCapture!: DOMCaptureEngine;
+  private recorder?: NovaRecorder;
+
+  static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
+    const browser = new NovaBrowser();
+    await browser.start(options);
+    return browser;
+  }
+
+  private async start(options: NovaLaunchOptions): Promise<void> {
+    try {
+      await this.launcher.launch(options);
+      await this.cdp.connect(this.launcher.browserWebSocketUrl!);
+      const targets = await this.cdp.send<{ targetInfos: Array<{ targetId: string; type: string }> }>('Target.getTargets');
+      let page = targets.targetInfos.find(target => target.type === 'page');
+      if (!page) {
+        const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
+        page = { targetId: created.targetId, type: 'page' };
+      }
+      const attached = await this.cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
+      this.sessionId = attached.sessionId;
+      await this.cdp.send('Page.enable', {}, this.sessionId);
+      await this.cdp.send('Runtime.enable', {}, this.sessionId);
+      await this.refreshExecutionContext();
+      this.initializeEngines();
+    } catch (error) {
+      await this.close().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private initializeEngines(): void {
+    this.locators = new LocatorEngine(this.cdp, this.sessionId, this.contextId);
+    this.input = new InputEngine(this.cdp, this.sessionId, this.contextId, this.locators);
+    this.domCapture = new DOMCaptureEngine(this.cdp, this.sessionId, this.contextId);
+  }
+
+  private async refreshExecutionContext(): Promise<void> {
+    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
+    const frameId = frameTree.frameTree.frame.id as string;
+    const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
+      frameId, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
+    }, this.sessionId);
+    this.contextId = world.executionContextId;
+  }
+
+  async open(url: string): Promise<void> {
+    const load = new Promise<void>(resolve => {
+      const off = this.cdp.on('Page.loadEventFired', () => { off(); resolve(); });
+      const timer = setTimeout(() => { off(); resolve(); }, 10000);
+      timer.unref?.();
+    });
+    const result = await this.cdp.send<any>('Page.navigate', { url }, this.sessionId);
+    if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
+    await load;
+    await this.refreshExecutionContext();
+    this.initializeEngines();
+  }
+
+  async setContent(html: string): Promise<void> {
+    const expression = `(() => { const parsed=new DOMParser().parseFromString(${JSON.stringify(html)},'text/html'); document.title=parsed.title; document.head.innerHTML=parsed.head.innerHTML; document.body.innerHTML=parsed.body.innerHTML; })()`;
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, this.sessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'Unable to set page content');
+  }
+
+  async evaluate<T = unknown>(expression: string): Promise<T> {
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId: this.contextId, returnByValue: true, awaitPromise: true }, this.sessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Page evaluation failed');
+    return result.result?.value as T;
+  }
+
+  async wait(ms: number): Promise<void> { await delay(ms); }
+  async waitFor(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.pollUntil(async () => (await this.locators.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
+  }
+  async waitForVisible(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
+  }
+  async waitForEnabled(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
+  }
+  async waitForText(locator: Locator, expected: string, timeoutMs = 10000): Promise<void> {
+    await this.pollUntil(async () => { try { return (await this.getText(locator)).includes(expected); } catch { return false; } }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
+  }
+  async waitForUrl(expected: string | RegExp, timeoutMs = 10000): Promise<void> {
+    await this.pollUntil(async () => { const current = await this.url(); return typeof expected === 'string' ? current.includes(expected) : expected.test(current); }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
+  }
+  private async pollUntil(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) { if (await check()) return; await delay(100); }
+    throw new Error(message);
+  }
+
+  async click(locator: Locator): Promise<void> { await this.input.click(locator); }
+  async type(locator: Locator, value: string): Promise<void> { await this.input.type(locator, value); }
+  async clear(locator: Locator): Promise<void> { await this.input.clear(locator); }
+  async press(key: string): Promise<void> { await this.input.press(key); }
+  async scroll(deltaX = 0, deltaY = 500): Promise<void> { await this.input.scroll(deltaX, deltaY); }
+  async find(locator: Locator) { return this.locators.find(locator); }
+
+  async selectOption(locator: Locator, value: string): Promise<void> {
+    const expression = `(() => { const l=${JSON.stringify(locator)}; let e;
+      if(l.type==='css')e=document.querySelector(l.value); else if(l.type==='id')e=document.getElementById(l.value); else if(l.type==='xpath')e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; else if(l.type==='name')e=document.getElementsByName(l.value)[0]; else if(l.type==='testid')e=Array.from(document.querySelectorAll('[data-testid]')).find(x=>x.getAttribute('data-testid')===l.value);
+      if(!(e instanceof HTMLSelectElement))throw new Error('Locator did not resolve to a select element'); const v=${JSON.stringify(value)}; if(!Array.from(e.options).some(o=>o.value===v))throw new Error('Select option value not found: '+v); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set; setter?.call(e,v); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); return e.value; })()`;
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId: this.contextId, returnByValue: true }, this.sessionId);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Select operation failed');
+  }
+
+  async setChecked(locator: Locator, checked: boolean): Promise<void> {
+    const matches = await this.locators.find(locator);
+    if (matches.length !== 1) throw new Error(`Expected one checkbox/radio, found ${matches.length}`);
+    const current = await this.evaluate<{checked:boolean;type:string}>(`(() => { const e=${this.resolveElementExpression(locator)}; if(!(e instanceof HTMLInputElement)||!['checkbox','radio'].includes(e.type))throw new Error('Element is not a checkbox/radio'); return {checked:e.checked,type:e.type}; })()`);
+    if (current.checked === checked) return;
+    if (!checked && current.type === 'radio') throw new Error('A selected radio button cannot be unchecked independently');
+    await this.click(locator);
+  }
+
+  private resolveElementExpression(locator: Locator): string {
+    const l = JSON.stringify(locator);
+    return `(() => { const l=${l}; if(l.type==='id')return document.getElementById(l.value); if(l.type==='css')return document.querySelector(l.value); if(l.type==='xpath')return document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; if(l.type==='name')return document.getElementsByName(l.value)[0]; if(l.type==='testid')return Array.from(document.querySelectorAll('[data-testid]')).find(x=>x.getAttribute('data-testid')===l.value); if(l.type==='class')return document.getElementsByClassName(l.value)[0]; if(l.type==='text')return Array.from(document.querySelectorAll('body *')).find(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value)); return null; })()`;
+  }
+
+  async startRecording(options: RecorderOptions = {}): Promise<void> {
+    if (!this.recorder) this.recorder = new NovaRecorder(this.cdp, this.sessionId, options);
+    if (this.recorder.isRecording()) throw new Error('AutoNava recording is already active');
+    await this.recorder.start();
+  }
+  async stopRecording(): Promise<RecordedStep[]> { return this.recorder ? this.recorder.stop() : []; }
+  getRecordedSteps(): RecordedStep[] { return this.recorder?.getSteps() ?? []; }
+  clearRecording(): void { this.recorder?.clear(); }
+  async saveRecording(path: string): Promise<void> {
+    const workflow = { format: 'autonava-workflow', version: '1.0', recordedAt: new Date().toISOString(), steps: this.getRecordedSteps() };
+    await writeFile(path, JSON.stringify(workflow, null, 2), 'utf8');
+  }
+
+  async captureDOM(options: CaptureOptions = {}): Promise<ElementCapture[]> { return this.domCapture.captureAll(options); }
+  async inspectElement(locator: Locator): Promise<ElementCapture> { return this.domCapture.inspect(locator); }
+  async getText(locator: Locator): Promise<string> {
+    const matches = await this.locators.find(locator);
+    if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}: ${JSON.stringify(locator)}`);
+    return matches[0]!.text ?? '';
+  }
+  async getAttribute(locator: Locator, attribute: string): Promise<string | null> {
+    const matches = await this.locators.find(locator);
+    if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}`);
+    if (attribute.toLowerCase() === 'value' && matches[0]!.sensitive) return null;
+    return matches[0]!.attributes?.[attribute] ?? null;
+  }
+  async getTableData(locator: Locator): Promise<string[][]> {
+    const expression = `(() => { const l=${JSON.stringify(locator)}; let e; if(l.type==='css')e=document.querySelector(l.value); else if(l.type==='id')e=document.getElementById(l.value); else if(l.type==='xpath')e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; else return []; if(!e)throw new Error('Table not found'); return Array.from(e.querySelectorAll('tr')).map(r=>Array.from(r.querySelectorAll('th,td')).map(c=>(c.innerText||c.textContent||'').trim())); })()`;
+    return this.evaluate<string[][]>(expression);
+  }
+  async screenshot(path: string): Promise<void> {
+    const result = await this.cdp.send<any>('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, this.sessionId);
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(path, Buffer.from(result.data, 'base64'));
+  }
+  async url(): Promise<string> { return this.evaluate<string>('location.href'); }
+  async close(): Promise<void> {
+    if (this.recorder?.isRecording()) await this.recorder.stop().catch(() => undefined);
+    await this.cdp.close().catch(() => undefined);
+    await this.launcher.close();
+  }
+}
