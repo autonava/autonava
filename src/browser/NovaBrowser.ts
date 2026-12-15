@@ -9,11 +9,20 @@ import { writeFile } from 'node:fs/promises';
 
 export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
 
+export type NavigationWaitUntil = 'commit' | 'domcontentloaded' | 'load';
+
+export interface NavigationWaitOptions {
+  waitUntil?: NavigationWaitUntil;
+  timeoutMs?: number;
+}
+
 export class NovaBrowser {
   private readonly launcher = new ChromiumLauncher();
   private readonly cdp = new CdpClient();
   private sessionId!: string;
   private contextId!: number;
+  private mainFrameId!: string;
+  private mainFrameLoaderId?: string;
   private locators!: LocatorEngine;
   private input!: InputEngine;
   private domCapture!: DOMCaptureEngine;
@@ -38,6 +47,7 @@ export class NovaBrowser {
       const attached = await this.cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
       this.sessionId = attached.sessionId;
       await this.cdp.send('Page.enable', {}, this.sessionId);
+      await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
       await this.cdp.send('Runtime.enable', {}, this.sessionId);
       await this.refreshExecutionContext();
       this.initializeEngines();
@@ -55,9 +65,11 @@ export class NovaBrowser {
 
   private async refreshExecutionContext(): Promise<void> {
     const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
-    const frameId = frameTree.frameTree.frame.id as string;
+    const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
+    this.mainFrameId = frame.id;
+    this.mainFrameLoaderId = frame.loaderId;
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
-      frameId, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
+      frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
     }, this.sessionId);
     this.contextId = world.executionContextId;
   }
@@ -73,6 +85,96 @@ export class NovaBrowser {
     await load;
     await this.refreshExecutionContext();
     this.initializeEngines();
+  }
+
+  /**
+   * Wait for a top-level document navigation or a same-document SPA route change.
+   * Call this before the action that triggers navigation:
+   *   const navigation = browser.waitForNavigation();
+   *   await browser.click({ type: 'css', value: 'a.next' });
+   *   await navigation;
+   */
+  async waitForNavigation(options: NavigationWaitOptions = {}): Promise<void> {
+    const waitUntil = options.waitUntil ?? 'load';
+    const timeoutMs = options.timeoutMs ?? 10000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('Navigation timeoutMs must be a positive finite number');
+    }
+
+    const frameId = this.mainFrameId;
+    if (!frameId) throw new Error('Main frame is not initialized');
+
+    const startingLoaderId = this.mainFrameLoaderId;
+    const expectedLifecycle = waitUntil === 'domcontentloaded' ? 'DOMContentLoaded' : 'load';
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let completing = false;
+      let candidateLoaderId: string | undefined;
+      let offFrameNavigated = () => {};
+      let offWithinDocument = () => {};
+      let offLifecycle = () => {};
+      let timer: NodeJS.Timeout;
+
+      const cleanup = (): void => {
+        offFrameNavigated();
+        offWithinDocument();
+        offLifecycle();
+        clearTimeout(timer);
+      };
+
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+
+      const finishAfterDocumentReady = async (loaderId?: string): Promise<void> => {
+        if (settled || completing) return;
+        completing = true;
+        if (loaderId) this.mainFrameLoaderId = loaderId;
+        try {
+          await this.refreshExecutionContext();
+          if (settled) return;
+          this.initializeEngines();
+          finish();
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+        }
+      };
+
+      offFrameNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId) return;
+        const frame = params.frame as { id?: string; loaderId?: string } | undefined;
+        if (frame?.id !== frameId || !frame.loaderId) return;
+        if (startingLoaderId && frame.loaderId === startingLoaderId) return;
+
+        candidateLoaderId = frame.loaderId;
+        if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
+      });
+
+      offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        // Same-document navigations (hash changes / history.pushState) retain the
+        // current execution context, so no isolated world refresh is required.
+        finish();
+      });
+
+      offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        if (params.name !== expectedLifecycle || typeof params.loaderId !== 'string') return;
+        if (startingLoaderId && params.loaderId === startingLoaderId) return;
+        if (candidateLoaderId && params.loaderId !== candidateLoaderId) return;
+        void finishAfterDocumentReady(params.loaderId);
+      });
+
+      timer = setTimeout(() => {
+        finish(new Error(`Timed out waiting for main-frame navigation (waitUntil=${waitUntil}) after ${timeoutMs}ms`));
+      }, timeoutMs);
+      timer.unref?.();
+    });
   }
 
   async setContent(html: string): Promise<void> {
