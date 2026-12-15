@@ -4,7 +4,9 @@
   "description": "Independent, native-protocol browser automation engine for Chromium",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=22.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "example": "node dist/examples/quickstart.js",
@@ -16,8 +18,9 @@
     "test:recorder": "npm run build && node tests/recorder-smoke.mjs",
     "test:replay": "npm run build && node tests/replay-smoke.mjs",
     "test:dom": "npm run build && node tests/dom-v05-smoke.mjs",
-    "test:all": "npm run build && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs",
-    "prepublishOnly": "npm run test:all"
+    "test:all": "npm run build && node tests/chromium-launcher-smoke.mjs && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs",
+    "prepublishOnly": "npm run test:all",
+    "test:launcher": "npm run build && node tests/chromium-launcher-smoke.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
