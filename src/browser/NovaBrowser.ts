@@ -114,13 +114,13 @@ export class NovaBrowser {
       let offFrameNavigated = () => {};
       let offWithinDocument = () => {};
       let offLifecycle = () => {};
-      let timer: NodeJS.Timeout;
+      let timer: NodeJS.Timeout | undefined;
 
       const cleanup = (): void => {
         offFrameNavigated();
         offWithinDocument();
         offLifecycle();
-        clearTimeout(timer);
+        if (timer) clearTimeout(timer);
       };
 
       const finish = (error?: Error): void => {
