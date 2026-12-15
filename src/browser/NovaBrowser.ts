@@ -150,8 +150,16 @@ export class NovaBrowser {
     }
 
     const wasActive = targetId === this.targetId;
+    // Keep at least one target alive: Chromium may terminate after its last tab closes.
+    const replacement = wasActive && pages.length === 1
+      ? await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+      : undefined;
+
     const closed = await this.cdp.send<{ success: boolean }>('Target.closeTarget', { targetId });
-    if (!closed.success) throw new Error(`Chromium refused to close page: ${targetId}`);
+    if (!closed.success) {
+      if (replacement) await this.cdp.send('Target.closeTarget', { targetId: replacement.targetId }).catch(() => undefined);
+      throw new Error(`Chromium refused to close page: ${targetId}`);
+    }
     if (!wasActive) return;
 
     // Chromium has already detached the session as part of closing the target.
@@ -161,12 +169,7 @@ export class NovaBrowser {
     this.recorder = undefined;
 
     const nextPage = pages.find(page => page.targetId !== targetId);
-    if (nextPage) {
-      await this.activatePage(nextPage.targetId);
-    } else {
-      const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
-      await this.activatePage(created.targetId);
-    }
+    await this.activatePage(nextPage?.targetId ?? replacement!.targetId);
   }
 
   async open(url: string): Promise<void> {
