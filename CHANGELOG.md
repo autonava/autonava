@@ -1,0 +1,22 @@
+# Changelog
+
+All notable AutoNava changes are documented here.
+
+## [0.5.0-alpha.1] - 2026-12-15
+
+### Added
+- Native Chromium launcher and CDP WebSocket client.
+- DOM locator engine for XPath, CSS, IDs, names, classes, text and common attributes.
+- DOM capture with element metadata and ranked locator candidates.
+- Native mouse and keyboard interactions.
+- Browser interaction recorder with JSON workflow export.
+- Workflow validation and replay engine.
+- HTML execution reports and failure screenshots.
+- Experimental open Shadow DOM traversal and DOM wait conditions.
+- GitHub Actions CI for build, recorder, replay and DOM smoke tests.
+
+### Notes
+- This is an experimental alpha, not a stable release.
+- Chromium is the only supported browser in this release.
+- Firefox, Safari, recursive iframe automation, closed Shadow DOM and production-grade accessibility-name computation are not implemented.
+- The npm package has not yet been published.

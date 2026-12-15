@@ -2,6 +2,9 @@
 
 **A new way to automate the web.**
 
+[![CI](https://github.com/autonava/autonava/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/autonava/autonava/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 AutoNava is an experimental, open-source browser automation engine developed independently on native browser protocols and DOM technologies.
 
 ## Principles
@@ -14,9 +17,11 @@ AutoNava is an experimental, open-source browser automation engine developed ind
 
 ## Status
 
-**Experimental alpha.** Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
+**Pre-release candidate: 0.5.0-alpha.1.** Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
 
-## Capabilities in the current development build
+The current source is available from GitHub. The npm package has **not yet been published**.
+
+## Capabilities in this alpha
 
 - Launch and control a local Chromium process.
 - Navigate pages and communicate with Chromium through a native CDP client.
@@ -34,22 +39,22 @@ AutoNava is an experimental, open-source browser automation engine developed ind
 - Chromium installed locally.
 - npm.
 
-## Build from source
+## Build and test from source
 
 ```bash
 git clone https://github.com/autonava/autonava.git
 cd autonava
 npm install
 npm run build
-npm run test:all
+npm test
 ```
 
 Set `CHROMIUM_PATH` if Chromium is not available on your PATH.
 
-## Quick example
+## Quick example from a source checkout
 
 ```ts
-import { AutoNavaBrowser } from 'autonava-core';
+import { AutoNavaBrowser } from '../src/index.js';
 
 const browser = await AutoNavaBrowser.launch({ headless: false });
 try {
@@ -59,6 +64,12 @@ try {
 } finally {
   await browser.close();
 }
+```
+
+Once the package is published, the package import will be:
+
+```ts
+import { AutoNavaBrowser } from 'autonava-core';
 ```
 
 ## Record and replay
@@ -74,6 +85,16 @@ Interact with the opened Chromium window and stop the recorder with Ctrl+C. New 
 AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 ```
 
+## CI verification
+
+Every push to `main` and pull request targeting `main` runs:
+- TypeScript compilation.
+- Chromium recorder smoke tests.
+- JSON workflow replay smoke tests.
+- DOM capture and wait-condition smoke tests.
+
+See [GitHub Actions](https://github.com/autonava/autonava/actions).
+
 ## Known limitations
 
 - Chromium only; Firefox and Safari adapters are not implemented.
@@ -81,7 +102,7 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 - Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
 - Popup, download, tab, browser-context and frame lifecycle management need further work.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.
-- The project has not completed a security audit or broad cross-site compatibility test suite.
+- The project has not completed a security audit or broad cross-site compatibility suite.
 
 ## Project structure
 
@@ -96,7 +117,6 @@ src/
   reporting/    HTML execution reports
 examples/       Quickstart, inspect, capture, record and replay
 tests/          Recorder, replay and DOM smoke tests
-website/        Static project landing page
 ```
 
 ## Contributing and security
@@ -109,4 +129,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Website
 
-https://autonava.in
+[https://autonava.in](https://autonava.in)

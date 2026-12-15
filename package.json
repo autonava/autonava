@@ -1,30 +1,58 @@
 {
   "name": "autonava-core",
-  "version": "0.5.0",
+  "version": "0.5.0-alpha.1",
   "description": "Independent, native-protocol browser automation engine for Chromium",
   "type": "module",
   "license": "MIT",
-  "engines": {"node": ">=22.0.0"},
+  "engines": { "node": ">=22.0.0" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "example": "node dist/examples/quickstart.js",
     "inspect": "node dist/examples/inspect.js",
     "capture": "node dist/examples/dom-capture.js",
     "record": "node dist/examples/record.js",
-    "test:recorder": "npm run build && node tests/recorder-smoke.mjs",
     "replay": "node dist/examples/replay.js",
+    "test": "npm run test:all",
+    "test:recorder": "npm run build && node tests/recorder-smoke.mjs",
     "test:replay": "npm run build && node tests/replay-smoke.mjs",
-    "prepublishOnly": "npm run build",
     "test:dom": "npm run build && node tests/dom-v05-smoke.mjs",
-    "test:all": "npm run build && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs"
+    "test:all": "npm run build && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs",
+    "prepublishOnly": "npm run test:all"
   },
-  "devDependencies": {"@types/node": "^22.15.0", "typescript": "^5.8.3"},
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  },
   "homepage": "https://autonava.in",
-  "repository": {"type":"git","url":"https://github.com/autonava/autonava.git"},
-  "bugs": {"url":"https://github.com/autonava/autonava/issues"},
-  "keywords": ["browser-automation","chromium","cdp","dom","xpath","css","web-scraping","open-source"],
-  "files": ["dist","README.md","LICENSE"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/autonava/autonava.git"
+  },
+  "bugs": {
+    "url": "https://github.com/autonava/autonava/issues"
+  },
+  "keywords": [
+    "browser-automation",
+    "chromium",
+    "cdp",
+    "dom",
+    "xpath",
+    "css",
+    "web-scraping",
+    "open-source"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
-  "exports": {".":{"types":"./dist/src/index.d.ts","import":"./dist/src/index.js"}}
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  }
 }
