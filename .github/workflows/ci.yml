@@ -63,6 +63,9 @@ jobs:
       - name: Run tab management tests
         run: node tests/tab-management-smoke.mjs
 
+      - name: Run popup detection tests
+        run: node tests/popup-detection-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 
