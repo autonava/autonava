@@ -32,6 +32,7 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Generate HTML execution reports.
 - Experimental traversal of open Shadow DOM roots.
 - Wait for element presence, visibility, enabled state, text and URL.
+- Wait for main-frame document navigation and same-document SPA route changes.
 
 ## Requirements
 
@@ -60,6 +61,11 @@ const browser = await AutoNavaBrowser.launch({ headless: false });
 try {
   await browser.open('https://example.com');
   await browser.waitForVisible({ type: 'css', value: 'h1' });
+
+  // Arm the navigation listener before clicking a link that changes the page.
+  const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 15000 });
+  await browser.click({ type: 'css', value: 'a.next' });
+  await navigation;
   console.log(await browser.getText({ type: 'css', value: 'h1' }));
 } finally {
   await browser.close();
