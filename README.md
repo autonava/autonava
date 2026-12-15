@@ -32,6 +32,8 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Generate HTML execution reports.
 - Experimental traversal of open Shadow DOM roots.
 - Wait for element presence, visibility, enabled state, text and URL.
+- Wait for main-frame document navigation and same-document SPA route changes.
+- Create, list, switch between and close Chromium tabs through native CDP targets.
 
 ## Requirements
 
@@ -62,6 +64,11 @@ const browser = await AutoNavaBrowser.launch({ headless: false });
 try {
   await browser.open('https://example.com');
   await browser.waitForVisible({ type: 'css', value: 'h1' });
+
+  // Arm the navigation listener before clicking a link that changes the page.
+  const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 15000 });
+  await browser.click({ type: 'css', value: 'a.next' });
+  await navigation;
   console.log(await browser.getText({ type: 'css', value: 'h1' }));
 } finally {
   await browser.close();
@@ -73,6 +80,22 @@ Once the package is published, the package import will be:
 ```ts
 import { AutoNavaBrowser } from 'autonava-core';
 ```
+
+## Tab management
+
+AutoNava can manage multiple Chromium tabs. The browser API controls one active tab at a time; switching tabs updates the active CDP session and locator engines.
+
+```ts
+const firstTab = browser.activePageId();
+const secondTab = await browser.newPage('https://example.com');
+console.log(await browser.listPages());
+
+await browser.switchPage(firstTab);
+await browser.switchPage(secondTab);
+await browser.closePage(secondTab);
+```
+
+Closing the last active tab creates a replacement blank tab so the AutoNava browser connection remains usable. Stop an active recording before switching or closing its tab.
 
 ## Record and replay
 
@@ -102,7 +125,7 @@ See [GitHub Actions](https://github.com/autonava/autonava/actions).
 - Chromium only; Firefox and Safari adapters are not implemented.
 - Deep locator support is experimental and limited to open Shadow DOM roots in the current document. Closed roots and recursive iframe automation are not supported.
 - Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
-- Popup, download, tab, browser-context and frame lifecycle management need further work.
+- Automatic popup adoption, download management, isolated browser contexts and recursive iframe automation are not implemented yet.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.
 - The project has not completed a security audit or broad cross-site compatibility suite.
 

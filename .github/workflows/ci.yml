@@ -60,6 +60,9 @@ jobs:
       - name: Run DOM and wait tests
         run: node tests/dom-v05-smoke.mjs
 
+      - name: Run tab management tests
+        run: node tests/tab-management-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 

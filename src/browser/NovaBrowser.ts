@@ -9,11 +9,30 @@ import { writeFile } from 'node:fs/promises';
 
 export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
 
+export type NavigationWaitUntil = 'commit' | 'domcontentloaded' | 'load';
+
+export interface NavigationWaitOptions {
+  waitUntil?: NavigationWaitUntil;
+  timeoutMs?: number;
+}
+
+export interface BrowserPageInfo {
+  targetId: string;
+  type: string;
+  title: string;
+  url: string;
+  attached?: boolean;
+  browserContextId?: string;
+}
+
 export class NovaBrowser {
   private readonly launcher = new ChromiumLauncher();
   private readonly cdp = new CdpClient();
   private sessionId!: string;
+  private targetId!: string;
   private contextId!: number;
+  private mainFrameId!: string;
+  private mainFrameLoaderId?: string;
   private locators!: LocatorEngine;
   private input!: InputEngine;
   private domCapture!: DOMCaptureEngine;
@@ -35,12 +54,7 @@ export class NovaBrowser {
         const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
         page = { targetId: created.targetId, type: 'page' };
       }
-      const attached = await this.cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId: page.targetId, flatten: true });
-      this.sessionId = attached.sessionId;
-      await this.cdp.send('Page.enable', {}, this.sessionId);
-      await this.cdp.send('Runtime.enable', {}, this.sessionId);
-      await this.refreshExecutionContext();
-      this.initializeEngines();
+      await this.activatePage(page.targetId);
     } catch (error) {
       await this.close().catch(() => undefined);
       throw error;
@@ -55,11 +69,107 @@ export class NovaBrowser {
 
   private async refreshExecutionContext(): Promise<void> {
     const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
-    const frameId = frameTree.frameTree.frame.id as string;
+    const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
+    this.mainFrameId = frame.id;
+    this.mainFrameLoaderId = frame.loaderId;
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
-      frameId, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
+      frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
     }, this.sessionId);
     this.contextId = world.executionContextId;
+  }
+
+  private async activatePage(targetId: string): Promise<void> {
+    if (this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before switching browser tabs');
+    }
+
+    if (this.sessionId) {
+      await this.cdp.send('Target.detachFromTarget', { sessionId: this.sessionId }).catch(() => undefined);
+    }
+
+    const attached = await this.cdp.send<{ sessionId: string }>(
+      'Target.attachToTarget',
+      { targetId, flatten: true }
+    );
+    this.sessionId = attached.sessionId;
+    this.targetId = targetId;
+    this.recorder = undefined;
+
+    await this.cdp.send('Page.enable', {}, this.sessionId);
+    await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
+    await this.cdp.send('Runtime.enable', {}, this.sessionId);
+    await this.refreshExecutionContext();
+    this.initializeEngines();
+  }
+
+  /** Return the currently open page targets managed by this Chromium instance. */
+  async listPages(): Promise<BrowserPageInfo[]> {
+    const result = await this.cdp.send<{ targetInfos: BrowserPageInfo[] }>('Target.getTargets');
+    return result.targetInfos.filter(target => target.type === 'page');
+  }
+
+  /** The CDP target ID of the tab currently controlled by this AutoNavaBrowser. */
+  activePageId(): string {
+    return this.targetId;
+  }
+
+  /** Create a new tab and make it the active tab controlled by AutoNavaBrowser. */
+  async newPage(url = 'about:blank'): Promise<string> {
+    if (this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before opening another browser tab');
+    }
+    const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url });
+    await this.activatePage(created.targetId);
+    return created.targetId;
+  }
+
+  /** Switch the active AutoNava page session to an already-open tab. */
+  async switchPage(targetId: string): Promise<void> {
+    if (!targetId.trim()) throw new Error('A non-empty page target ID is required');
+    if (targetId === this.targetId) return;
+    const pages = await this.listPages();
+    if (!pages.some(page => page.targetId === targetId)) {
+      throw new Error(`No open page found for target ID: ${targetId}`);
+    }
+    await this.activatePage(targetId);
+  }
+
+  /**
+   * Close a tab. If it was active, AutoNava selects another open tab or creates
+   * a replacement blank tab so the browser instance remains usable.
+   */
+  async closePage(targetId = this.targetId): Promise<void> {
+    if (!targetId) throw new Error('No active page to close');
+    if (targetId === this.targetId && this.recorder?.isRecording()) {
+      throw new Error('Stop the active recording before closing its browser tab');
+    }
+
+    const pages = await this.listPages();
+    if (!pages.some(page => page.targetId === targetId)) {
+      throw new Error(`No open page found for target ID: ${targetId}`);
+    }
+
+    const wasActive = targetId === this.targetId;
+    // Keep at least one target alive: Chromium may terminate after its last tab closes.
+    const replacement = wasActive && pages.length === 1
+      ? await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
+      : undefined;
+
+    const closed = await this.cdp.send<{ success: boolean }>('Target.closeTarget', { targetId });
+    if (!closed.success) {
+      if (replacement) await this.cdp.send('Target.closeTarget', { targetId: replacement.targetId }).catch(() => undefined);
+      throw new Error(`Chromium refused to close page: ${targetId}`);
+    }
+    if (!wasActive) return;
+
+    // Chromium has already detached the session as part of closing the target.
+    this.sessionId = undefined as unknown as string;
+    this.targetId = undefined as unknown as string;
+    this.contextId = undefined as unknown as number;
+    this.recorder = undefined;
+
+    const nextPage = pages.find(page => page.targetId !== targetId);
+    await this.activatePage(nextPage?.targetId ?? replacement!.targetId);
   }
 
   async open(url: string): Promise<void> {
@@ -73,6 +183,96 @@ export class NovaBrowser {
     await load;
     await this.refreshExecutionContext();
     this.initializeEngines();
+  }
+
+  /**
+   * Wait for a top-level document navigation or a same-document SPA route change.
+   * Call this before the action that triggers navigation:
+   *   const navigation = browser.waitForNavigation();
+   *   await browser.click({ type: 'css', value: 'a.next' });
+   *   await navigation;
+   */
+  async waitForNavigation(options: NavigationWaitOptions = {}): Promise<void> {
+    const waitUntil = options.waitUntil ?? 'load';
+    const timeoutMs = options.timeoutMs ?? 10000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('Navigation timeoutMs must be a positive finite number');
+    }
+
+    const frameId = this.mainFrameId;
+    if (!frameId) throw new Error('Main frame is not initialized');
+
+    const startingLoaderId = this.mainFrameLoaderId;
+    const expectedLifecycle = waitUntil === 'domcontentloaded' ? 'DOMContentLoaded' : 'load';
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let completing = false;
+      let candidateLoaderId: string | undefined;
+      let offFrameNavigated = () => {};
+      let offWithinDocument = () => {};
+      let offLifecycle = () => {};
+      let timer: NodeJS.Timeout | undefined;
+
+      const cleanup = (): void => {
+        offFrameNavigated();
+        offWithinDocument();
+        offLifecycle();
+        if (timer) clearTimeout(timer);
+      };
+
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+
+      const finishAfterDocumentReady = async (loaderId?: string): Promise<void> => {
+        if (settled || completing) return;
+        completing = true;
+        if (loaderId) this.mainFrameLoaderId = loaderId;
+        try {
+          await this.refreshExecutionContext();
+          if (settled) return;
+          this.initializeEngines();
+          finish();
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+        }
+      };
+
+      offFrameNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId) return;
+        const frame = params.frame as { id?: string; loaderId?: string } | undefined;
+        if (frame?.id !== frameId || !frame.loaderId) return;
+        if (startingLoaderId && frame.loaderId === startingLoaderId) return;
+
+        candidateLoaderId = frame.loaderId;
+        if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
+      });
+
+      offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        // Same-document navigations (hash changes / history.pushState) retain the
+        // current execution context, so no isolated world refresh is required.
+        finish();
+      });
+
+      offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
+        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        if (params.name !== expectedLifecycle || typeof params.loaderId !== 'string') return;
+        if (startingLoaderId && params.loaderId === startingLoaderId) return;
+        if (candidateLoaderId && params.loaderId !== candidateLoaderId) return;
+        void finishAfterDocumentReady(params.loaderId);
+      });
+
+      timer = setTimeout(() => {
+        finish(new Error(`Timed out waiting for main-frame navigation (waitUntil=${waitUntil}) after ${timeoutMs}ms`));
+      }, timeoutMs);
+      timer.unref?.();
+    });
   }
 
   async setContent(html: string): Promise<void> {
