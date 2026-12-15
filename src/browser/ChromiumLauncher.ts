@@ -1,7 +1,8 @@
 import { spawn, ChildProcess } from 'node:child_process';
+import { statSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export interface ChromiumLaunchOptions {
@@ -13,13 +14,60 @@ export interface ChromiumLaunchOptions {
   startupTimeoutMs?: number;
 }
 
+/**
+ * Resolve the browser binary without introducing a browser automation dependency.
+ * Explicit options and environment variables always take precedence over auto-detection.
+ */
+export function resolveChromiumExecutable(
+  options: Pick<ChromiumLaunchOptions, 'executablePath'> = {},
+  platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  isFile: (path: string) => boolean = path => {
+    try {
+      return statSync(path).isFile();
+    } catch {
+      return false;
+    }
+  }
+): string {
+  const configured = options.executablePath?.trim() ||
+    env.CHROMIUM_PATH?.trim() ||
+    env.CHROME_PATH?.trim();
+
+  if (configured) return configured;
+
+  if (platform === 'win32') {
+    const pathJoin = win32.join;
+    const installRoots = [
+      env.PROGRAMFILES,
+      env['ProgramFiles(x86)'],
+      env.PROGRAMW6432,
+      env.LOCALAPPDATA
+    ].filter((root): root is string => Boolean(root?.trim()));
+
+    const candidates = [...new Set(installRoots.map(root =>
+      pathJoin(root, 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ))];
+
+    const detected = candidates.find(isFile);
+    if (detected) return detected;
+
+    throw new Error(
+      'Google Chrome was not found in the standard Windows installation locations. ' +
+      'Install Google Chrome, pass executablePath to AutoNava, or set CHROMIUM_PATH or CHROME_PATH.'
+    );
+  }
+
+  return 'chromium';
+}
+
 export class ChromiumLauncher {
   process?: ChildProcess;
   userDataDir?: string;
   browserWebSocketUrl?: string;
 
   async launch(options: ChromiumLaunchOptions = {}): Promise<void> {
-    const executable = options.executablePath ?? process.env.CHROMIUM_PATH ?? process.env.CHROME_PATH ?? 'chromium';
+    const executable = resolveChromiumExecutable(options);
     this.userDataDir = await mkdtemp(join(tmpdir(), 'autonava-chromium-'));
 
     const noSandbox = options.noSandbox ??
