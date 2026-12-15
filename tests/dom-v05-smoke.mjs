@@ -20,5 +20,23 @@ try {
   assert.equal(shadowButton.length,1);
   assert.equal(shadowButton[0].tagName,'button');
   await browser.type({type:'deep-css',value:'input#inside'},'AutoNava');
-  console.log('AutoNava v0.5 DOM and wait smoke tests: PASS');
+
+  // SPA route changes are same-document navigations and should be observable
+  // without waiting for a full document load.
+  const firstSpaNavigation = browser.waitForNavigation({ waitUntil: 'commit', timeoutMs: 2000 });
+  await browser.evaluate(`history.pushState({ source: 'autonava-test' }, '', '#autonava-route-one')`);
+  await firstSpaNavigation;
+  assert.equal(new URL(await browser.url()).hash, '#autonava-route-one');
+
+  // A timeout must remove its listeners so later navigations can still be observed.
+  await assert.rejects(
+    browser.waitForNavigation({ waitUntil: 'commit', timeoutMs: 50 }),
+    /Timed out waiting for main-frame navigation/
+  );
+  const secondSpaNavigation = browser.waitForNavigation({ waitUntil: 'commit', timeoutMs: 2000 });
+  await browser.evaluate(`history.pushState({ source: 'autonava-test' }, '', '#autonava-route-two')`);
+  await secondSpaNavigation;
+  assert.equal(new URL(await browser.url()).hash, '#autonava-route-two');
+
+  console.log('AutoNava v0.6 navigation and DOM smoke tests: PASS');
 } finally { await browser.close(); }
