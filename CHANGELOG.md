@@ -2,6 +2,11 @@
 
 All notable AutoNava changes are documented here.
 
+## [Unreleased]
+
+### Fixed
+- Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
+
 ## [0.5.0-alpha.1] - 2026-12-15
 
 ### Added
