@@ -101,7 +101,16 @@ export class NovaBrowser {
     await this.pollUntil(async () => { try { return (await this.getText(locator)).includes(expected); } catch { return false; } }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
   }
   async waitForUrl(expected: string | RegExp, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { const current = await this.url(); return typeof expected === 'string' ? current.includes(expected) : expected.test(current); }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
+    // Clone the expression and remove stateful flags. RegExp.test() advances
+    // lastIndex for global/sticky expressions, which makes polling inconsistent.
+    const matcher = typeof expected === 'string'
+      ? undefined
+      : new RegExp(expected.source, expected.flags.replace(/[gy]/g, ''));
+
+    await this.pollUntil(async () => {
+      const current = await this.url();
+      return matcher ? matcher.test(current) : current.includes(expected as string);
+    }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
   }
   private async pollUntil(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
     const started = Date.now();
