@@ -57,6 +57,16 @@ jobs:
       - name: Run DOM and wait tests
         run: node tests/dom-v05-smoke.mjs
 
+      - name: Pack npm alpha package
+        run: npm pack
+
+      - name: Upload npm alpha package
+        uses: actions/upload-artifact@v4
+        with:
+          name: autonava-core-0.5.0-alpha.1
+          path: autonava-core-0.5.0-alpha.1.tgz
+          if-no-files-found: error
+
       - name: Upload failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
