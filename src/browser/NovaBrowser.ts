@@ -141,14 +141,22 @@ export class NovaBrowser {
 
     let info: BrowserPageInfo;
     try {
+      // Snapshot existing tabs before registering. Some Chromium-created pages
+      // (notably noopener targets) have no openerId, so the target ID delta is
+      // also used as a best-effort association while this waiter is armed.
+      const existingIds = new Set((await this.listPages()).map(page => page.targetId));
+
       info = await new Promise<BrowserPageInfo>((resolve, reject) => {
         let settled = false;
         let off = () => {};
         let timer: NodeJS.Timeout | undefined;
+        let pollTimer: NodeJS.Timeout | undefined;
+        let polling = false;
 
         const cleanup = (): void => {
           off();
           if (timer) clearTimeout(timer);
+          if (pollTimer) clearTimeout(pollTimer);
           this.popupWaiterActive = false;
         };
         const finish = (error?: Error, result?: BrowserPageInfo): void => {
@@ -158,17 +166,47 @@ export class NovaBrowser {
           if (error) reject(error);
           else resolve(result!);
         };
+        const isCandidate = (target: BrowserPageInfo | undefined): target is BrowserPageInfo => {
+          if (!target || target.type !== 'page' || existingIds.has(target.targetId)) return false;
+          // If Chromium supplies an opener, require it to match the active tab.
+          // If it omits the opener (e.g. noopener), accept the newly-created page
+          // observed during this single armed wait.
+          return !target.openerId || target.openerId === openerId;
+        };
+
+        const consider = (target: BrowserPageInfo | undefined): void => {
+          if (isCandidate(target)) finish(undefined, target);
+        };
 
         off = this.cdp.on('Target.targetCreated', params => {
-          const target = params.targetInfo as BrowserPageInfo | undefined;
-          if (!target || target.type !== 'page' || !target.openerId || target.openerId !== openerId) return;
-          finish(undefined, target);
+          consider(params.targetInfo as BrowserPageInfo | undefined);
         });
+
+        // Target events are the primary signal. Polling getTargets is a fallback
+        // for Chromium versions that omit or delay targetCreated metadata.
+        const poll = async (): Promise<void> => {
+          if (settled || polling) return;
+          polling = true;
+          try {
+            const targets = await this.cdp.send<{ targetInfos: BrowserPageInfo[] }>('Target.getTargets');
+            const candidate = targets.targetInfos.find(target => isCandidate(target));
+            if (candidate) {
+              finish(undefined, candidate);
+              return;
+            }
+          } catch {
+            // Keep waiting; the timeout below reports the navigation failure.
+          } finally {
+            polling = false;
+          }
+          if (!settled) pollTimer = setTimeout(() => { void poll(); }, 100);
+        };
 
         timer = setTimeout(() => {
           finish(new Error(`Timed out waiting for a popup opened by page ${openerId} after ${timeoutMs}ms`));
         }, timeoutMs);
         timer.unref?.();
+        void poll();
       });
     } catch (error) {
       this.popupWaiterActive = false;
