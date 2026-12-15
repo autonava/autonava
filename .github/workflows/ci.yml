@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 15
     env:
       AUTONAVA_HEADLESS: "true"
+      AUTONAVA_NO_SANDBOX: "true"
+      AUTONAVA_DISABLE_DEV_SHM_USAGE: "true"
 
     steps:
       - name: Checkout
@@ -35,6 +37,7 @@ jobs:
         uses: browser-actions/setup-chrome@v2
         with:
           chrome-version: stable
+          install-dependencies: true
 
       - name: Export Chrome executable path
         run: echo "CHROMIUM_PATH=${{ steps.chrome.outputs.chrome-path }}" >> "$GITHUB_ENV"
