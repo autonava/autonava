@@ -50,6 +50,10 @@ export class ChromiumLauncher {
     child.once('error', error => { spawnError = error; });
     child.stderr?.on('data', chunk => {
       stderr = (stderr + String(chunk)).slice(-12000);
+      // Newer Chrome for Testing builds may announce the browser endpoint on stderr
+      // without creating DevToolsActivePort. Keep this as a standards-compatible fallback.
+      const announced = stderr.match(/DevTools listening on (ws:\/\/[^\\s]+)/);
+      if (announced?.[1]) this.browserWebSocketUrl = announced[1];
     });
 
     const activePortFile = join(this.userDataDir, 'DevToolsActivePort');
@@ -66,6 +70,9 @@ export class ChromiumLauncher {
         await this.close();
         throw new Error(`Chromium exited with code ${child.exitCode}. Executable: ${executable}.${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`);
       }
+
+      if (this.browserWebSocketUrl) return;
+
       try {
         const contents = await readFile(activePortFile, 'utf8');
         const [port, browserPath] = contents.trim().split(/\\r?\\n/);
@@ -76,12 +83,13 @@ export class ChromiumLauncher {
       } catch (error) {
         lastError = error;
       }
+
       await delay(100);
     }
 
     await this.close();
     throw new Error(
-      `Timed out waiting for Chromium DevToolsActivePort after ${timeoutMs}ms. Executable: ${executable}. ${String(lastError ?? '')}${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`
+      `Timed out waiting for Chromium DevToolsActivePort or its announced WebSocket endpoint after ${timeoutMs}ms. Executable: ${executable}. ${String(lastError ?? '')}${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`
     );
   }
 
