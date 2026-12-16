@@ -52,7 +52,7 @@ try {
   // severs the page's Window.opener reference. Verify the web-platform
   // behavior from inside the popup instead of inferring it from targetInfo.
   await browser.switchPage(noOpenerPopup.targetId);
-  assert.equal(await browser.evaluate<boolean>('window.opener === null'), true,
+  assert.equal(await browser.evaluate('window.opener === null'), true,
     'noopener popup must not have an accessible window.opener');
   await browser.switchPage(openerId);
 
