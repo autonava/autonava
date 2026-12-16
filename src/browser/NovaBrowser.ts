@@ -141,17 +141,14 @@ export class NovaBrowser {
 
     let info: BrowserPageInfo;
     try {
-      // Snapshot existing tabs before registering. Some Chromium-created pages
-      // (notably noopener targets) have no openerId, so the target ID delta is
-      // also used as a best-effort association while this waiter is armed.
-      const existingIds = new Set((await this.listPages()).map(page => page.targetId));
-
       info = await new Promise<BrowserPageInfo>((resolve, reject) => {
         let settled = false;
         let off = () => {};
         let timer: NodeJS.Timeout | undefined;
         let pollTimer: NodeJS.Timeout | undefined;
         let polling = false;
+        let baselineReady = false;
+        let existingIds = new Set<string>();
 
         const cleanup = (): void => {
           off();
@@ -166,36 +163,40 @@ export class NovaBrowser {
           if (error) reject(error);
           else resolve(result!);
         };
-        const isCandidate = (target: BrowserPageInfo | undefined): target is BrowserPageInfo => {
+
+        // Subscribe synchronously, before the first CDP request. The caller can
+        // trigger the popup immediately after waitForPopup() returns; taking
+        // the initial Target.getTargets snapshot first loses that event.
+        off = this.cdp.on('Target.targetCreated', params => {
+          const target = params.targetInfo as BrowserPageInfo | undefined;
+          if (!target || target.type !== 'page') return;
+          // A targetCreated event arrived after this waiter was armed, so it is
+          // new by definition. When Chromium supplies an opener, still verify
+          // that it belongs to the currently active page.
+          if (target.openerId && target.openerId !== openerId) return;
+          finish(undefined, target);
+        });
+
+        const isNewCandidate = (target: BrowserPageInfo | undefined): target is BrowserPageInfo => {
           if (!target || target.type !== 'page' || existingIds.has(target.targetId)) return false;
-          // If Chromium supplies an opener, require it to match the active tab.
-          // If it omits the opener (e.g. noopener), accept the newly-created page
-          // observed during this single armed wait.
           return !target.openerId || target.openerId === openerId;
         };
 
-        const consider = (target: BrowserPageInfo | undefined): void => {
-          if (isCandidate(target)) finish(undefined, target);
-        };
-
-        off = this.cdp.on('Target.targetCreated', params => {
-          consider(params.targetInfo as BrowserPageInfo | undefined);
-        });
-
-        // Target events are the primary signal. Polling getTargets is a fallback
-        // for Chromium versions that omit or delay targetCreated metadata.
+        // Polling is a fallback for Chromium versions that omit or delay the
+        // targetCreated event. The event listener above remains active while
+        // the baseline snapshot is in flight, closing the snapshot race.
         const poll = async (): Promise<void> => {
-          if (settled || polling) return;
+          if (settled || polling || !baselineReady) return;
           polling = true;
           try {
             const targets = await this.cdp.send<{ targetInfos: BrowserPageInfo[] }>('Target.getTargets');
-            const candidate = targets.targetInfos.find(target => isCandidate(target));
+            const candidate = targets.targetInfos.find(target => isNewCandidate(target));
             if (candidate) {
               finish(undefined, candidate);
               return;
             }
           } catch {
-            // Keep waiting; the timeout below reports the navigation failure.
+            // Keep waiting; the timeout below reports the popup detection failure.
           } finally {
             polling = false;
           }
@@ -206,7 +207,18 @@ export class NovaBrowser {
           finish(new Error(`Timed out waiting for a popup opened by page ${openerId} after ${timeoutMs}ms`));
         }, timeoutMs);
         timer.unref?.();
-        void poll();
+
+        // This request is deliberately started only after the listener has
+        // been installed. A popup created during the request is caught by the
+        // event listener even if it is already present in the snapshot result.
+        void this.listPages().then(pages => {
+          existingIds = new Set(pages.map(page => page.targetId));
+          baselineReady = true;
+          void poll();
+        }).catch(() => {
+          // Event-based detection can still succeed when the initial snapshot
+          // fails. The timeout provides a bounded failure path.
+        });
       });
     } catch (error) {
       this.popupWaiterActive = false;
