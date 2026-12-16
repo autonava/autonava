@@ -35,6 +35,16 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Wait for main-frame document navigation and same-document SPA route changes.
 - Create, list, switch between and close Chromium tabs through native CDP targets.
 
+## Install from npm (after first publication)
+
+AutoNava is not yet published to the npm registry. After the first public alpha release, install it with:
+
+```bash
+npm install autonava-core@alpha
+```
+
+AutoNava requires Node.js 22 or newer and a local Chromium installation. See [NPM_PUBLISHING.md](NPM_PUBLISHING.md) for publishing status, installation verification and release instructions.
+
 ## Requirements
 
 - Node.js 22 or newer (uses Node's built-in WebSocket API).

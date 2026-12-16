@@ -1,0 +1,81 @@
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build, test and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AUTONAVA_HEADLESS: "true"
+      AUTONAVA_NO_SANDBOX: "true"
+      AUTONAVA_DISABLE_DEV_SHM_USAGE: "true"
+
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Install npm CLI with trusted publishing support
+        run: |
+          npm install --global npm@^11.5.1
+          node --version
+          npm --version
+
+      - name: Install Chromium
+        id: chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: stable
+          install-dependencies: true
+
+      - name: Export Chromium executable path
+        run: echo "CHROMIUM_PATH=${{ steps.chrome.outputs.chrome-path }}" >> "$GITHUB_ENV"
+
+      - name: Validate tag and package version
+        shell: bash
+        run: |
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$PACKAGE_VERSION" != "$TAG_VERSION" ]]; then
+            echo "::error::Git tag v$TAG_VERSION does not match package.json version $PACKAGE_VERSION"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build and run Chromium tests
+        run: npm test
+
+      - name: Inspect package contents
+        run: npm pack --dry-run
+
+      - name: Publish with npm trusted publishing
+        shell: bash
+        run: |
+          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
+          PRERELEASE="${PACKAGE_VERSION#*-}"
+          if [[ "$PRERELEASE" == "$PACKAGE_VERSION" ]]; then
+            DIST_TAG="latest"
+          else
+            DIST_TAG="${PRERELEASE%%.*}"
+          fi
+          echo "Publishing AutoNava $PACKAGE_VERSION with npm tag $DIST_TAG"
+          npm publish --tag "$DIST_TAG"
