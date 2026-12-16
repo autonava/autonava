@@ -106,6 +106,10 @@ export class NovaBrowser {
     this.targetId = targetId;
     this.recorder = undefined;
 
+    // Best-effort foreground activation keeps input reliable for background
+    // tabs, particularly in Chromium's newer headless mode.
+    await this.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined);
+
     await this.cdp.send('Page.enable', {}, this.sessionId);
     await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
     await this.cdp.send('Runtime.enable', {}, this.sessionId);
@@ -169,19 +173,11 @@ export class NovaBrowser {
         // the initial Target.getTargets snapshot first loses that event.
         off = this.cdp.on('Target.targetCreated', params => {
           const target = params.targetInfo as BrowserPageInfo | undefined;
-          console.log('[AutoNava waitForPopup] targetCreated received:', JSON.stringify(target), 'expected opener:', openerId);
-          if (!target || target.type !== 'page') {
-            console.log('[AutoNava waitForPopup] ignored non-page target');
-            return;
-          }
+          if (!target || target.type !== 'page') return;
           // A targetCreated event arrived after this waiter was armed, so it is
           // new by definition. When Chromium supplies an opener, still verify
           // that it belongs to the currently active page.
-          if (target.openerId && target.openerId !== openerId) {
-            console.log('[AutoNava waitForPopup] ignored target from another opener:', target.openerId);
-            return;
-          }
-          console.log('[AutoNava waitForPopup] resolving popup waiter for:', target.targetId);
+          if (target.openerId && target.openerId !== openerId) return;
           finish(undefined, target);
         });
 
@@ -285,6 +281,7 @@ export class NovaBrowser {
     }
 
     const wasActive = targetId === this.targetId;
+    const closingPage = pages.find(page => page.targetId === targetId);
     // Keep at least one target alive: Chromium may terminate after its last tab closes.
     const replacement = wasActive && pages.length === 1
       ? await this.cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' })
@@ -303,7 +300,10 @@ export class NovaBrowser {
     this.contextId = undefined as unknown as number;
     this.recorder = undefined;
 
-    const nextPage = pages.find(page => page.targetId !== targetId);
+    // Target.getTargets order is not guaranteed. Prefer the tab that opened the
+    // closed page (the natural "go back" target), then any other open tab.
+    const remaining = pages.filter(page => page.targetId !== targetId);
+    const nextPage = remaining.find(page => page.targetId === closingPage?.openerId) ?? remaining[0];
     await this.activatePage(nextPage?.targetId ?? replacement!.targetId);
   }
 
