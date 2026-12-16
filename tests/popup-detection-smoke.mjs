@@ -10,13 +10,17 @@ try {
 
   // A popup wait must be armed before the click that creates the new page.
   const beforeClickPages = await browser.listPages();
-  console.log('Popup test pages before click:', JSON.stringify(beforeClickPages));
+  const targetEventOff = browser.cdp.on('Target.targetCreated', params => {
+    console.log('DEBUG Target.targetCreated:', JSON.stringify(params));
+  });
+  const targetChangedOff = browser.cdp.on('Target.targetInfoChanged', params => {
+    console.log('DEBUG Target.targetInfoChanged:', JSON.stringify(params));
+  });
   const popupPromise = browser.waitForPopup({ timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'open-popup' });
-  await browser.wait(250);
-  const afterClickPages = await browser.listPages();
-  console.log('Popup test pages after click:', JSON.stringify(afterClickPages));
   const popup = await popupPromise;
+  targetEventOff();
+  targetChangedOff();
 
   assert.ok(popup.targetId, 'Popup should expose a target ID');
   assert.equal(popup.type, 'page');
