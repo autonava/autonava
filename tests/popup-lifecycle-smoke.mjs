@@ -46,8 +46,15 @@ try {
   assert.equal(noOpenerPopup.type, 'page');
   assert.notEqual(noOpenerPopup.targetId, firstPopup.targetId);
   assert.notEqual(noOpenerPopup.targetId, secondPopup.targetId);
-  assert.equal(noOpenerPopup.openerId, undefined, 'noopener popup should not expose an opener target');
   assert.equal(browser.activePageId(), openerId, 'switchTo:false must preserve the active opener');
+
+  // CDP may retain openerId as target metadata even when rel="noopener"
+  // severs the page's Window.opener reference. Verify the web-platform
+  // behavior from inside the popup instead of inferring it from targetInfo.
+  await browser.switchPage(noOpenerPopup.targetId);
+  assert.equal(await browser.evaluate<boolean>('window.opener === null'), true,
+    'noopener popup must not have an accessible window.opener');
+  await browser.switchPage(openerId);
 
   // Close the no-opener and second popup while the opener is active. The first
   // popup remains as the only page that can be adopted after the opener closes.
