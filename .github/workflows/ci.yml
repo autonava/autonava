@@ -66,6 +66,9 @@ jobs:
       - name: Run popup detection tests
         run: node tests/popup-detection-smoke.mjs
 
+      - name: Run popup lifecycle regression tests
+        run: node tests/popup-lifecycle-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 
