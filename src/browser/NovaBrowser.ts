@@ -169,11 +169,19 @@ export class NovaBrowser {
         // the initial Target.getTargets snapshot first loses that event.
         off = this.cdp.on('Target.targetCreated', params => {
           const target = params.targetInfo as BrowserPageInfo | undefined;
-          if (!target || target.type !== 'page') return;
+          console.log('[AutoNava waitForPopup] targetCreated received:', JSON.stringify(target), 'expected opener:', openerId);
+          if (!target || target.type !== 'page') {
+            console.log('[AutoNava waitForPopup] ignored non-page target');
+            return;
+          }
           // A targetCreated event arrived after this waiter was armed, so it is
           // new by definition. When Chromium supplies an opener, still verify
           // that it belongs to the currently active page.
-          if (target.openerId && target.openerId !== openerId) return;
+          if (target.openerId && target.openerId !== openerId) {
+            console.log('[AutoNava waitForPopup] ignored target from another opener:', target.openerId);
+            return;
+          }
+          console.log('[AutoNava waitForPopup] resolving popup waiter for:', target.targetId);
           finish(undefined, target);
         });
 
