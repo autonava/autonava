@@ -47,6 +47,8 @@ export class NovaBrowser {
   private domCapture!: DOMCaptureEngine;
   private recorder?: NovaRecorder;
   private popupWaiterActive = false;
+  private activeInputActions = 0;
+  private inputIdleWaiters: Array<() => void> = [];
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
     const browser = new NovaBrowser();
@@ -76,6 +78,28 @@ export class NovaBrowser {
     this.locators = new LocatorEngine(this.cdp, this.sessionId, this.contextId);
     this.input = new InputEngine(this.cdp, this.sessionId, this.contextId, this.locators);
     this.domCapture = new DOMCaptureEngine(this.cdp, this.sessionId, this.contextId);
+  }
+
+  /**
+   * Track input commands that must complete on the current target before
+   * waitForPopup adopts a newly-created page. Switching CDP sessions while
+   * Input.dispatchMouseEvent is still in flight can interrupt the click.
+   */
+  private async runInputAction<T>(action: () => Promise<T>): Promise<T> {
+    this.activeInputActions += 1;
+    try {
+      return await action();
+    } finally {
+      this.activeInputActions -= 1;
+      if (this.activeInputActions === 0) {
+        for (const resolve of this.inputIdleWaiters.splice(0)) resolve();
+      }
+    }
+  }
+
+  private async waitForInputIdle(): Promise<void> {
+    if (this.activeInputActions === 0) return;
+    await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
   }
 
   private async refreshExecutionContext(): Promise<void> {
@@ -229,7 +253,12 @@ export class NovaBrowser {
       throw error;
     }
 
-    if (switchTo) await this.switchPage(info.targetId);
+    if (switchTo) {
+      // The popup event may arrive during mouseReleased. Let the initiating
+      // input sequence finish against the opener before detaching its session.
+      await this.waitForInputIdle();
+      await this.switchPage(info.targetId);
+    }
     return info;
   }
 
@@ -453,11 +482,21 @@ export class NovaBrowser {
     throw new Error(message);
   }
 
-  async click(locator: Locator): Promise<void> { await this.input.click(locator); }
-  async type(locator: Locator, value: string): Promise<void> { await this.input.type(locator, value); }
-  async clear(locator: Locator): Promise<void> { await this.input.clear(locator); }
-  async press(key: string): Promise<void> { await this.input.press(key); }
-  async scroll(deltaX = 0, deltaY = 500): Promise<void> { await this.input.scroll(deltaX, deltaY); }
+  async click(locator: Locator): Promise<void> {
+    await this.runInputAction(() => this.input.click(locator));
+  }
+  async type(locator: Locator, value: string): Promise<void> {
+    await this.runInputAction(() => this.input.type(locator, value));
+  }
+  async clear(locator: Locator): Promise<void> {
+    await this.runInputAction(() => this.input.clear(locator));
+  }
+  async press(key: string): Promise<void> {
+    await this.runInputAction(() => this.input.press(key));
+  }
+  async scroll(deltaX = 0, deltaY = 500): Promise<void> {
+    await this.runInputAction(() => this.input.scroll(deltaX, deltaY));
+  }
   async find(locator: Locator) { return this.locators.find(locator); }
 
   async selectOption(locator: Locator, value: string): Promise<void> {
