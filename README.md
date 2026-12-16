@@ -107,6 +107,21 @@ await browser.closePage(secondTab);
 
 Closing the last active tab creates a replacement blank tab so the AutoNava browser connection remains usable. Stop an active recording before switching or closing its tab.
 
+## Popup detection
+
+AutoNava can detect a popup created by the active page and optionally adopt it as the active tab. Register the waiter **before** the click or script action that opens the popup.
+
+```ts
+const popupPromise = browser.waitForPopup({ timeoutMs: 10000 });
+await browser.click({ type: 'id', value: 'open-report' });
+const popup = await popupPromise;
+
+console.log(popup.url);
+console.log(await browser.getText({ type: 'css', value: 'h1' }));
+```
+
+By default, `waitForPopup()` switches AutoNava to the new page. Use `{ switchTo: false }` to observe the popup without changing the active tab. Popup detection uses Chromium's opener relationship, so targets opened with `noopener` cannot be associated with the opener by this API.
+
 ## Record and replay
 
 ```bash
@@ -135,7 +150,8 @@ See [GitHub Actions](https://github.com/autonava/autonava/actions).
 - Chromium only; Firefox and Safari adapters are not implemented.
 - Deep locator support is experimental and limited to open Shadow DOM roots in the current document. Closed roots and recursive iframe automation are not supported.
 - Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
-- Automatic popup adoption, download management, isolated browser contexts and recursive iframe automation are not implemented yet.
+- Download management, isolated browser contexts and recursive iframe automation are not implemented yet.
+- Popup detection requires Chromium to expose an opener relationship; popups opened with `noopener` cannot be associated with their originating page.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.
 - The project has not completed a security audit or broad cross-site compatibility suite.
 

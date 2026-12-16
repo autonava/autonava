@@ -8,33 +8,16 @@ All notable AutoNava changes are documented here.
 - Main-frame navigation waiting for document commits, DOM content readiness and load completion.
 - Same-document SPA route change detection for hash and History API navigation.
 - Native Chromium tab listing, creation, switching and closing APIs.
-- Safe replacement-tab creation when closing the last active tab.
+- Automatic popup detection and optional adoption using Chromium target opener relationships.
 
 ### Fixed
 - Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
-
-## [Unreleased]
-
-### Added
-- Main-frame navigation waiting for document commits, DOM content readiness and load completion.
-- Same-document SPA route change detection for hash and History API navigation.
-
-### Fixed
-- Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
-
-## [Unreleased]
-
-### Fixed
 - Automatically detect Google Chrome in standard Windows installation locations when no executable path override is configured.
 - Show actionable setup guidance if Chrome is not found on Windows.
 
 ### Tests
-- Cover Windows Program Files, Program Files (x86), LocalAppData, explicit executable overrides and environment variable precedence.
-
-## [Unreleased]
-
-### Fixed
-- Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
+- Cover Windows Chrome path discovery and environment variable precedence.
+- Cover document/SPA navigation, browser tab lifecycle and popup detection.
 
 ## [0.5.0-alpha.1] - 2026-12-15
 
