@@ -9,6 +9,7 @@ try {
     <button id="unique-action" data-testid="unique-action">Run action</button>
     <label for="email">Email address</label>
     <input id="email" name="email" placeholder="Enter email" data-qa="email-field">
+    <label for="consent">Accept terms</label><input id="consent" type="checkbox">
     <button id="aria-action" aria-label="Archive record">Archive</button>
     <output id="result"></output>
   </body></html>`);
@@ -49,6 +50,12 @@ try {
   assert.equal(roleTextbox.length, 1);
   await browser.type({ type: 'role', role: 'textbox', name: 'Email address' }, 'qa@example.com');
   assert.equal(await browser.evaluate("document.querySelector('#email').value"), 'qa@example.com');
+
+  // Role matching is exact by default; substring matching is opt-in.
+  assert.equal((await browser.find({ type: 'role', role: 'button', name: 'Save' })).length, 1);
+  assert.equal((await browser.find({ type: 'role', role: 'button', name: 'Save', exact: false })).length, 2);
+  await browser.setChecked({ type: 'role', role: 'checkbox', name: 'Accept terms' }, true);
+  assert.equal(await browser.evaluate("document.querySelector('#consent').checked"), true);
 
   // Attribute, ARIA-label and placeholder strategies.
   assert.equal((await browser.find({ type: 'attribute', name: 'data-qa', value: 'email-field' })).length, 1);
