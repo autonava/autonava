@@ -42,41 +42,48 @@ class FakeWebSocket {
   }
 }
 
-const createClient = () => {
-  const socket = new FakeWebSocket();
-  const client = new CdpClient(() => socket);
-  return { client, socket };
+const createClient = (sockets = [new FakeWebSocket()]) => {
+  const client = new CdpClient(() => {
+    const socket = sockets.shift();
+    if (!socket) throw new Error('No fake socket available');
+    return socket;
+  });
+  return client;
+};
+
+const connectFake = async (client, socket) => {
+  const connecting = client.connect('ws://fake');
+  socket.open();
+  await connecting;
 };
 
 // A normal command resolves and its timer is cleared.
 {
-  const { client, socket } = createClient();
-  const connecting = client.connect('ws://fake');
-  socket.open();
-  await connecting;
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
   const response = client.send('Browser.getVersion');
   const command = socket.sent.at(-1);
   socket.respond(command.id, { product: 'Chrome/test' });
   assert.deepEqual(await response, { product: 'Chrome/test' });
   await client.close();
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED);
 }
 
 // A timed-out command is removed and rejects with the method name.
 {
-  const { client, socket } = createClient();
-  const connecting = client.connect('ws://fake');
-  socket.open();
-  await connecting;
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
   await assert.rejects(client.send('Runtime.evaluate', {}, undefined, 10), /timed out: Runtime.evaluate/);
   await client.close();
 }
 
 // A synchronous WebSocket send error rejects and cleans up the pending command.
 {
-  const { client, socket } = createClient();
-  const connecting = client.connect('ws://fake');
-  socket.open();
-  await connecting;
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
   socket.sendError = new Error('socket send exploded');
   await assert.rejects(client.send('Page.enable'), /Failed to send CDP command Page.enable: socket send exploded/);
   socket.sendError = undefined;
@@ -89,10 +96,9 @@ const createClient = () => {
 
 // Closing the socket rejects every outstanding command promptly.
 {
-  const { client, socket } = createClient();
-  const connecting = client.connect('ws://fake');
-  socket.open();
-  await connecting;
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
   const first = client.send('Page.enable');
   const second = client.send('Runtime.enable');
   socket.close();
@@ -101,12 +107,24 @@ const createClient = () => {
   await client.close();
 }
 
+// An established socket error rejects all pending commands promptly.
+{
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
+  const first = client.send('Page.enable');
+  const second = client.send('Runtime.enable');
+  socket.fail();
+  await assert.rejects(first, /connection error/);
+  await assert.rejects(second, /connection error/);
+  await client.close();
+}
+
 // A throwing event listener does not prevent later listeners from running.
 {
-  const { client, socket } = createClient();
-  const connecting = client.connect('ws://fake');
-  socket.open();
-  await connecting;
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
   let received = false;
   client.on('Page.loadEventFired', () => { throw new Error('consumer failure'); });
   const off = client.on('Page.loadEventFired', () => { received = true; });
@@ -116,10 +134,40 @@ const createClient = () => {
   await client.close();
 }
 
-// A connection that never opens is bounded by the configured timeout.
+// A connection timeout clears the failed socket and allows a fresh connection.
 {
-  const { client } = createClient();
+  const timedOutSocket = new FakeWebSocket();
+  const retrySocket = new FakeWebSocket();
+  const client = createClient([timedOutSocket, retrySocket]);
   await assert.rejects(client.connect('ws://never-opens', 10), /Timed out connecting to CDP WebSocket/);
+  assert.equal(timedOutSocket.readyState, FakeWebSocket.CLOSED);
+  await connectFake(client, retrySocket);
+  await client.close();
+}
+
+// An initial connection error also cleans up and allows a fresh connection.
+{
+  const failedSocket = new FakeWebSocket();
+  const retrySocket = new FakeWebSocket();
+  const client = createClient([failedSocket, retrySocket]);
+  const connecting = client.connect('ws://fails');
+  failedSocket.fail();
+  await assert.rejects(connecting, /Unable to connect to CDP WebSocket/);
+  assert.equal(failedSocket.readyState, FakeWebSocket.CLOSED);
+  await connectFake(client, retrySocket);
+  await client.close();
+}
+
+// close() waits until the WebSocket has emitted its close event.
+{
+  const socket = new FakeWebSocket();
+  const client = createClient([socket]);
+  await connectFake(client, socket);
+  let closeResolved = false;
+  const closing = client.close().then(() => { closeResolved = true; });
+  await closing;
+  assert.equal(closeResolved, true);
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED);
 }
 
 console.log('AutoNava CDP client lifecycle tests: PASS');
