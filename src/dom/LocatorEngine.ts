@@ -2,7 +2,8 @@ import type { CdpClient } from '../cdp/CdpClient.js';
 
 export type Locator =
   | { type: 'css' | 'xpath' | 'id' | 'name' | 'class' | 'text' | 'testid' | 'aria-label' | 'placeholder' | 'deep-css' | 'deep-text'; value: string }
-  | { type: 'attribute'; name: string; value: string };
+  | { type: 'attribute'; name: string; value: string }
+  | { type: 'role'; role: string; name?: string; exact?: boolean };
 
 /** A locator option ordered by priority. Higher priority candidates are tried first. */
 export interface LocatorFallbackCandidate {
@@ -40,6 +41,44 @@ export interface ElementMatch {
 const FIND_ELEMENT = String.raw`(locator) => {
   const l = locator;
   let nodes = [];
+  const normalize = value => (value || '').replace(/\\s+/g, ' ').trim();
+  const roleOf = e => {
+    const explicit = e.getAttribute('role');
+    if (explicit) return explicit.trim().split(/\\s+/)[0].toLowerCase();
+    const tag = e.tagName.toLowerCase();
+    if (tag === 'button' || (tag === 'input' && ['button','submit','reset','image'].includes(e.type))) return 'button';
+    if (tag === 'a' && e.hasAttribute('href')) return 'link';
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'select') return e.multiple ? 'listbox' : 'combobox';
+    if (tag === 'option') return 'option';
+    if (tag === 'input') {
+      if (['text','email','password','tel','url','number'].includes(e.type)) return 'textbox';
+      if (e.type === 'search') return 'searchbox';
+      if (e.type === 'checkbox') return 'checkbox';
+      if (e.type === 'radio') return 'radio';
+      if (e.type === 'range') return 'slider';
+    }
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (tag === 'img') return 'img';
+    if (tag === 'nav') return 'navigation';
+    if (tag === 'main') return 'main';
+    if (tag === 'ul' || tag === 'ol') return 'list';
+    if (tag === 'li') return 'listitem';
+    return null;
+  };
+  const accessibleName = e => {
+    const aria = e.getAttribute('aria-label');
+    if (aria) return normalize(aria);
+    const labelledBy = e.getAttribute('aria-labelledby');
+    if (labelledBy) {
+      const value = labelledBy.split(/\\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
+      if (normalize(value)) return normalize(value);
+    }
+    if (e.labels && e.labels.length) return normalize(Array.from(e.labels).map(label => label.innerText || label.textContent || '').join(' '));
+    if (e.tagName.toLowerCase() === 'img') return normalize(e.getAttribute('alt'));
+    if (e.tagName.toLowerCase() === 'input' && ['button','submit','reset'].includes(e.type)) return normalize(e.value);
+    return normalize(e.innerText || e.textContent || e.getAttribute('title') || '');
+  };
   if (l.type === 'deep-css' || l.type === 'deep-text') {
     const roots = [document]; const seen = new Set();
     while (roots.length) {
@@ -60,7 +99,13 @@ const FIND_ELEMENT = String.raw`(locator) => {
   else if (l.type === 'aria-label' || l.type === 'placeholder') nodes = Array.from(document.querySelectorAll('[' + l.type + ']')).filter(e => e.getAttribute(l.type) === l.value);
   else if (l.type === 'class') nodes = Array.from(document.getElementsByClassName(l.value));
   else if (l.type === 'text') nodes = Array.from(document.querySelectorAll('body *')).filter(e => e.children.length === 0 && (e.textContent || '').trim().includes(l.value));
-  else if (l.type === 'attribute') nodes = Array.from(document.querySelectorAll('[' + CSS.escape(l.name) + ']')).filter(e => e.getAttribute(l.name) === l.value);
+  else if (l.type === 'attribute') nodes = Array.from(document.querySelectorAll('*')).filter(e => e.hasAttribute(l.name) && e.getAttribute(l.name) === l.value);
+  else if (l.type === 'role') nodes = Array.from(document.querySelectorAll('body *')).filter(e => {
+    if (roleOf(e) !== String(l.role).toLowerCase()) return false;
+    if (l.name === undefined) return true;
+    const actual = accessibleName(e), expected = normalize(l.name);
+    return l.exact === false ? actual.toLowerCase().includes(expected.toLowerCase()) : actual === expected;
+  });
   else if (l.type === 'xpath') {
     const result = document.evaluate(l.value, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
     for (let i = 0; i < result.snapshotLength; i++) { const n = result.snapshotItem(i); if (n instanceof Element) nodes.push(n); }
