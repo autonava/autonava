@@ -4,6 +4,27 @@ export type Locator =
   | { type: 'css' | 'xpath' | 'id' | 'name' | 'class' | 'text' | 'testid' | 'aria-label' | 'placeholder' | 'deep-css' | 'deep-text'; value: string }
   | { type: 'attribute'; name: string; value: string };
 
+/** A locator option ordered by priority. Higher priority candidates are tried first. */
+export interface LocatorFallbackCandidate {
+  locator: Locator;
+  priority?: number;
+  label?: string;
+}
+
+export interface LocatorAttempt {
+  locator: Locator;
+  label?: string;
+  priority: number;
+  count: number;
+  status: 'unique' | 'not-found' | 'ambiguous';
+}
+
+export interface LocatorResolution {
+  locator: Locator;
+  selectedIndex: number;
+  attempts: LocatorAttempt[];
+}
+
 export interface ElementMatch {
   found: boolean;
   count: number;
@@ -72,6 +93,42 @@ export class LocatorEngine {
     }, this.sessionId);
     if (summary.exceptionDetails) throw new Error(summary.exceptionDetails.text ?? 'Element summary failed');
     return summary.result.value ?? [];
+  }
+
+  /**
+   * Try locator strategies in priority order. Only a unique match is accepted;
+   * ambiguous candidates are recorded and skipped to prevent accidental actions.
+   */
+  async resolve(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      throw new Error('At least one locator candidate is required');
+    }
+    const ordered = candidates.map((candidate, index) => ({
+      ...candidate,
+      priority: candidate.priority ?? 0,
+      originalIndex: index
+    })).sort((a, b) => b.priority - a.priority || a.originalIndex - b.originalIndex);
+
+    const attempts: LocatorAttempt[] = [];
+    for (const candidate of ordered) {
+      const count = await this.count(candidate.locator);
+      const status: LocatorAttempt['status'] = count === 1 ? 'unique' : count === 0 ? 'not-found' : 'ambiguous';
+      attempts.push({
+        locator: candidate.locator,
+        ...(candidate.label ? { label: candidate.label } : {}),
+        priority: candidate.priority,
+        count,
+        status
+      });
+      if (status === 'unique') {
+        return { locator: candidate.locator, selectedIndex: candidate.originalIndex, attempts };
+      }
+    }
+
+    const details = attempts.map((attempt, index) =>
+      `${index + 1}. ${attempt.label ?? JSON.stringify(attempt.locator)} => ${attempt.status} (${attempt.count})`
+    ).join('; ');
+    throw new Error(`Unable to resolve a unique element. Locator diagnostics: ${details}`);
   }
 
   async count(locator: Locator): Promise<number> { return (await this.find(locator)).length; }

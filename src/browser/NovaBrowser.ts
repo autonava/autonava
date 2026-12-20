@@ -1,6 +1,6 @@
 import { ChromiumLauncher, type ChromiumLaunchOptions } from './ChromiumLauncher.js';
 import { CdpClient } from '../cdp/CdpClient.js';
-import { LocatorEngine, type Locator } from '../dom/LocatorEngine.js';
+import { LocatorEngine, type Locator, type LocatorFallbackCandidate, type LocatorResolution } from '../dom/LocatorEngine.js';
 import { InputEngine } from '../input/InputEngine.js';
 import { DOMCaptureEngine, type CaptureOptions, type ElementCapture } from '../dom/DOMCaptureEngine.js';
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
@@ -498,6 +498,18 @@ export class NovaBrowser {
     await this.runInputAction(() => this.input.scroll(deltaX, deltaY));
   }
   async find(locator: Locator) { return this.locators.find(locator); }
+
+  /** Resolve the first unique locator from a prioritized fallback list. */
+  async resolveLocator(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
+    return this.locators.resolve(candidates);
+  }
+
+  /** Resolve a unique locator and click it, falling back when earlier strategies fail. */
+  async clickWithFallback(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
+    const resolution = await this.locators.resolve(candidates);
+    await this.click(resolution.locator);
+    return resolution;
+  }
 
   async selectOption(locator: Locator, value: string): Promise<void> {
     const expression = `(() => { const l=${JSON.stringify(locator)}; let e;
