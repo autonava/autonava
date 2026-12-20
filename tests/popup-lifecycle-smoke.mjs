@@ -59,8 +59,9 @@ try {
 
   // window.open() must be detected just like a target=_blank link.
   await browser.switchPage(openerId);
+  await browser.evaluate("(() => { const button = document.createElement('button'); button.id = 'open-scripted-popup'; button.textContent = 'Open scripted popup'; button.onclick = () => window.open('about:blank', '_blank'); document.body.appendChild(button); return true; })()");
   const scriptedPopupPromise = browser.waitForPopup({ timeoutMs: 5000 });
-  await browser.evaluate("(() => { window.open('about:blank', '_blank'); return true; })()");
+  await browser.click({ type: 'id', value: 'open-scripted-popup' });
   const scriptedPopup = await scriptedPopupPromise;
   assert.equal(scriptedPopup.type, 'page');
   assert.equal(scriptedPopup.openerId, openerId);
@@ -89,8 +90,9 @@ try {
   assert.equal(browser.activePageId(), openerId, 'A passively observed auto-close must not change the active opener');
 
   // Navigation after popup adoption must refresh the URL and execution context.
+  await browser.evaluate("(() => { const button = document.createElement('button'); button.id = 'open-navigation-popup'; button.textContent = 'Open navigation popup'; button.onclick = () => window.open('about:blank', '_blank'); document.body.appendChild(button); return true; })()");
   const navigationPopupPromise = browser.waitForPopup({ timeoutMs: 5000 });
-  await browser.evaluate("(() => { window.open('about:blank', '_blank'); return true; })()");
+  await browser.click({ type: 'id', value: 'open-navigation-popup' });
   const navigationPopup = await navigationPopupPromise;
   const navigationUrl = 'data:text/html,<title>AutoNava%20Popup%20Navigation</title><h1 id="nav-ready">Navigation ready</h1>';
   await browser.open(navigationUrl);
