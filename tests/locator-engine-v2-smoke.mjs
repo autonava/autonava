@@ -7,6 +7,9 @@ try {
     <button id="save-primary">Save</button>
     <button id="save-secondary">Save another</button>
     <button id="unique-action" data-testid="unique-action">Run action</button>
+    <label for="email">Email address</label>
+    <input id="email" name="email" placeholder="Enter email" data-qa="email-field">
+    <button id="aria-action" aria-label="Archive record">Archive</button>
     <output id="result"></output>
   </body></html>`);
 
@@ -35,6 +38,36 @@ try {
     ]),
     /Unable to resolve a unique element.*ambiguous selector.*ambiguous.*missing test id.*not-found/
   );
+
+
+  // Accessible role/name strategy: native and explicit accessible names.
+  const roleButton = await browser.find({ type: 'role', role: 'button', name: 'Archive record' });
+  assert.equal(roleButton.length, 1);
+  await browser.click({ type: 'role', role: 'button', name: 'Archive record' });
+
+  const roleTextbox = await browser.find({ type: 'role', role: 'textbox', name: 'Email address' });
+  assert.equal(roleTextbox.length, 1);
+  await browser.type({ type: 'role', role: 'textbox', name: 'Email address' }, 'qa@example.com');
+  assert.equal(await browser.evaluate("document.querySelector('#email').value"), 'qa@example.com');
+
+  // Attribute, ARIA-label and placeholder strategies.
+  assert.equal((await browser.find({ type: 'attribute', name: 'data-qa', value: 'email-field' })).length, 1);
+  assert.equal((await browser.find({ type: 'aria-label', value: 'Archive record' })).length, 1);
+  assert.equal((await browser.find({ type: 'placeholder', value: 'Enter email' })).length, 1);
+
+  // Shadow DOM traversal must find nested elements without crossing closed roots.
+  await browser.evaluate(`(() => {
+    const host = document.createElement('div');
+    host.id = 'shadow-host';
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button id="shadow-save">Shadow Save</button><span>Shadow status</span>';
+    root.querySelector('button').addEventListener('click', () => { root.querySelector('span').textContent = 'Shadow clicked'; });
+  })()`);
+  assert.equal((await browser.find({ type: 'deep-css', value: '#shadow-save' })).length, 1);
+  assert.equal((await browser.find({ type: 'deep-text', value: 'Shadow status' })).length, 1);
+  await browser.click({ type: 'deep-css', value: '#shadow-save' });
+  assert.equal(await browser.evaluate("document.querySelector('#shadow-host').shadowRoot.querySelector('span').textContent"), 'Shadow clicked');
 
   console.log('AutoNava Locator Engine 2.0 smoke tests: PASS');
 } finally {
