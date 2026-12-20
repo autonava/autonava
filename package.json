@@ -17,7 +17,7 @@
     "test": "npm run test:all",
     "test:recorder": "npm run build && node tests/recorder-smoke.mjs",
     "test:replay": "npm run build && node tests/replay-smoke.mjs",
-    "test:dom": "npm run build && node tests/dom-v0.5-smoke.mjs",
+    "test:dom": "npm run build && node tests/dom-v05-smoke.mjs",
     "test:locator": "npm run build && node tests/locator-engine-v2-smoke.mjs",
     "test:cdp": "npm run build && node tests/cdp-client-lifecycle-smoke.mjs",
     "test:all": "npm run build && node tests/chromium-launcher-smoke.mjs && node tests/cdp-client-lifecycle-smoke.mjs && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs && node tests/locator-engine-v2-smoke.mjs && node tests/tab-management-smoke.mjs && node tests/popup-detection-smoke.mjs && node tests/popup-lifecycle-smoke.mjs",
