@@ -41,10 +41,10 @@ export interface ElementMatch {
 const FIND_ELEMENT = String.raw`(locator) => {
   const l = locator;
   let nodes = [];
-  const normalize = value => (value || '').replace(/\\s+/g, ' ').trim();
+  const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
   const roleOf = e => {
     const explicit = e.getAttribute('role');
-    if (explicit) return explicit.trim().split(/\\s+/)[0].toLowerCase();
+    if (explicit) return explicit.trim().split(/\s+/)[0].toLowerCase();
     const tag = e.tagName.toLowerCase();
     if (tag === 'button' || (tag === 'input' && ['button','submit','reset','image'].includes(e.type))) return 'button';
     if (tag === 'a' && e.hasAttribute('href')) return 'link';
@@ -71,7 +71,7 @@ const FIND_ELEMENT = String.raw`(locator) => {
     if (aria) return normalize(aria);
     const labelledBy = e.getAttribute('aria-labelledby');
     if (labelledBy) {
-      const value = labelledBy.split(/\\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
+      const value = labelledBy.split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ');
       if (normalize(value)) return normalize(value);
     }
     if (e.labels && e.labels.length) return normalize(Array.from(e.labels).map(label => label.innerText || label.textContent || '').join(' '));
