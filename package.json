@@ -4,9 +4,7 @@
   "description": "Independent, native-protocol browser automation engine for Chromium",
   "type": "module",
   "license": "MIT",
-  "engines": {
-    "node": ">=22.0.0"
-  },
+  "engines": { "node": ">=22.0.0" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "example": "node dist/examples/quickstart.js",
@@ -19,7 +17,8 @@
     "test:replay": "npm run build && node tests/replay-smoke.mjs",
     "test:dom": "npm run build && node tests/dom-v05-smoke.mjs",
     "test:locator": "npm run build && node tests/locator-engine-v2-smoke.mjs",
-    "test:all": "npm run build && node tests/chromium-launcher-smoke.mjs && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs && node tests/locator-engine-v2-smoke.mjs && node tests/tab-management-smoke.mjs && node tests/popup-detection-smoke.mjs && node tests/popup-lifecycle-smoke.mjs",
+    "test:cdp": "npm run build && node tests/cdp-client-lifecycle-smoke.mjs",
+    "test:all": "npm run build && node tests/chromium-launcher-smoke.mjs && node tests/cdp-client-lifecycle-smoke.mjs && node tests/recorder-smoke.mjs && node tests/replay-smoke.mjs && node tests/dom-v05-smoke.mjs && node tests/locator-engine-v2-smoke.mjs && node tests/tab-management-smoke.mjs && node tests/popup-detection-smoke.mjs && node tests/popup-lifecycle-smoke.mjs",
     "prepublishOnly": "npm run test:all",
     "test:launcher": "npm run build && node tests/chromium-launcher-smoke.mjs",
     "test:popups": "npm run build && node tests/popup-detection-smoke.mjs && node tests/popup-lifecycle-smoke.mjs",
@@ -30,35 +29,11 @@
     "typescript": "^5.8.3"
   },
   "homepage": "https://autonava.in",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/autonava/autonava.git"
-  },
-  "bugs": {
-    "url": "https://github.com/autonava/autonava/issues"
-  },
-  "keywords": [
-    "browser-automation",
-    "chromium",
-    "cdp",
-    "dom",
-    "xpath",
-    "css",
-    "web-scraping",
-    "open-source"
-  ],
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
-  ],
+  "repository": { "type": "git", "url": "https://github.com/autonava/autonava.git" },
+  "bugs": { "url": "https://github.com/autonava/autonava/issues" },
+  "keywords": ["browser-automation", "chromium", "cdp", "dom", "xpath", "css", "web-scraping", "open-source"],
+  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/src/index.d.ts",
-      "import": "./dist/src/index.js"
-    }
-  }
+  "exports": { ".": { "types": "./dist/src/index.d.ts", "import": "./dist/src/index.js" } }
 }

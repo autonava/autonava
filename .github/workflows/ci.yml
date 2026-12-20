@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, 'stage3/**']
 
 permissions:
   contents: read
@@ -50,6 +50,9 @@ jobs:
 
       - name: Test Chromium executable resolution
         run: node tests/chromium-launcher-smoke.mjs
+
+      - name: Run CDP client lifecycle tests
+        run: node tests/cdp-client-lifecycle-smoke.mjs
 
       - name: Run recorder tests
         run: node tests/recorder-smoke.mjs
