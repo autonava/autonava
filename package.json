@@ -4,7 +4,9 @@
   "description": "Independent, native-protocol browser automation engine for Chromium",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=22.0.0" },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "example": "node dist/examples/quickstart.js",
@@ -29,11 +31,35 @@
     "typescript": "^5.8.3"
   },
   "homepage": "https://autonava.in",
-  "repository": { "type": "git", "url": "https://github.com/autonava/autonava.git" },
-  "bugs": { "url": "https://github.com/autonava/autonava/issues" },
-  "keywords": ["browser-automation", "chromium", "cdp", "dom", "xpath", "css", "web-scraping", "open-source"],
-  "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/autonava/autonava.git"
+  },
+  "bugs": {
+    "url": "https://github.com/autonava/autonava/issues"
+  },
+  "keywords": [
+    "browser-automation",
+    "chromium",
+    "cdp",
+    "dom",
+    "xpath",
+    "css",
+    "web-scraping",
+    "open-source"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
-  "exports": { ".": { "types": "./dist/src/index.d.ts", "import": "./dist/src/index.js" } }
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  }
 }
