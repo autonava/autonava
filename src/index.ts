@@ -1,6 +1,6 @@
 export { NovaBrowser, NovaBrowser as AutoNavaBrowser } from './browser/NovaBrowser.js';
 export type { NovaLaunchOptions, NovaLaunchOptions as AutoNavaLaunchOptions, NavigationWaitOptions, NavigationWaitUntil, BrowserPageInfo, PopupWaitOptions } from './browser/NovaBrowser.js';
-export type { Locator, ElementMatch } from './dom/LocatorEngine.js';
+export type { Locator, ElementMatch, LocatorFallbackCandidate, LocatorAttempt, LocatorResolution } from './dom/LocatorEngine.js';
 
 export { DOMCaptureEngine } from './dom/DOMCaptureEngine.js';
 export type { CaptureOptions, ElementCapture, LocatorCandidate, DomNodeSummary } from './dom/DOMCaptureEngine.js';
