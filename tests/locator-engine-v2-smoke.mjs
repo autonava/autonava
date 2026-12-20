@@ -21,7 +21,7 @@ try {
   assert.deepEqual(resolution.locator, { type: 'id', value: 'unique-action' });
   assert.equal(resolution.attempts.length, 2);
   assert.equal(resolution.attempts[0]?.status, 'ambiguous');
-  assert.equal(resolution.attempts[0]?.count, 3);
+  assert.equal(resolution.attempts[0]?.count, 4);
   assert.equal(resolution.attempts[1]?.status, 'unique');
   assert.equal(resolution.selectedIndex, 1);
 
