@@ -56,6 +56,50 @@ try {
     'noopener popup must not have an accessible window.opener');
   await browser.switchPage(openerId);
 
+
+  // window.open() must be detected just like a target=_blank link.
+  await browser.switchPage(openerId);
+  const scriptedPopupPromise = browser.waitForPopup({ timeoutMs: 5000 });
+  await browser.evaluate("(() => { window.open('about:blank', '_blank'); return true; })()");
+  const scriptedPopup = await scriptedPopupPromise;
+  assert.equal(scriptedPopup.type, 'page');
+  assert.equal(scriptedPopup.openerId, openerId);
+  assert.equal(browser.activePageId(), scriptedPopup.targetId);
+  await browser.closePage(scriptedPopup.targetId);
+  assert.equal(browser.activePageId(), openerId);
+
+  // A popup that closes itself immediately must not leave a stale page/session.
+  await browser.setContent(`<!doctype html><html><body>
+    <button id="open-and-close" onclick="const popup=window.open('about:blank','_blank'); setTimeout(() => popup.close(), 250)">Open then close</button>
+  </body></html>`);
+  const autoClosePromise = browser.waitForPopup({ timeoutMs: 5000, switchTo: false });
+  await browser.click({ type: 'id', value: 'open-and-close' });
+  const autoClosePopup = await autoClosePromise;
+  const closeDeadline = Date.now() + 5000;
+  let autoCloseObserved = false;
+  while (Date.now() < closeDeadline) {
+    const pages = await browser.listPages();
+    if (!pages.some(page => page.targetId === autoClosePopup.targetId)) {
+      autoCloseObserved = true;
+      break;
+    }
+    await browser.wait(50);
+  }
+  assert.equal(autoCloseObserved, true, 'Auto-closed popup should disappear from the target list');
+  assert.equal(browser.activePageId(), openerId, 'A passively observed auto-close must not change the active opener');
+
+  // Navigation after popup adoption must refresh the URL and execution context.
+  const navigationPopupPromise = browser.waitForPopup({ timeoutMs: 5000 });
+  await browser.evaluate("(() => { window.open('about:blank', '_blank'); return true; })()");
+  const navigationPopup = await navigationPopupPromise;
+  const navigationUrl = 'data:text/html,<title>AutoNava%20Popup%20Navigation</title><h1 id="nav-ready">Navigation ready</h1>';
+  await browser.open(navigationUrl);
+  assert.equal(await browser.url(), navigationUrl, 'AutoNava should report the popup URL after navigation');
+  assert.equal(await browser.getText({ type: 'id', value: 'nav-ready' }), 'Navigation ready',
+    'The popup execution context should remain usable after navigation');
+  await browser.closePage(navigationPopup.targetId);
+  assert.equal(browser.activePageId(), openerId);
+
   // Close the no-opener and second popup while the opener is active. The first
   // popup remains as the only page that can be adopted after the opener closes.
   await browser.closePage(noOpenerPopup.targetId);
