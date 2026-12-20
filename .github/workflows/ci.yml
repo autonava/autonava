@@ -51,6 +51,9 @@ jobs:
       - name: Test Chromium executable resolution
         run: node tests/chromium-launcher-smoke.mjs
 
+      - name: Run CDP client lifecycle tests
+        run: node tests/cdp-client-lifecycle-smoke.mjs
+
       - name: Run recorder tests
         run: node tests/recorder-smoke.mjs
 
