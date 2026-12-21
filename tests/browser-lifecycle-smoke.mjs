@@ -101,7 +101,7 @@ for arg in "$@"; do
 done
 printf '%s' "$profile" > "${profileMarker}"
 printf '%s' "$" > "${pidMarker}"
-printf '1\\n/devtools/browser/fake\\n' > "$profile/DevToolsActivePort"
+printf '1\n/devtools/browser/fake\n' > "$profile/DevToolsActivePort"
 exec sleep 30
 `,
     'utf8'
