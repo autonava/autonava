@@ -100,10 +100,13 @@ export class LocatorReviewEngine {
       .filter(candidate => candidate.unique && candidate.count === 1)
       .map(candidate => {
         const dynamic = candidate.strategy === 'id' && dynamicIdentifier(candidate.value);
-        const score = Math.max(0, Math.min(100,
-          Math.round((STRATEGY_WEIGHT[candidate.strategy] ?? 50) * 0.8 + candidate.score * 0.2) -
-          (dynamic ? 30 : 0)
+        const baseScore = Math.max(0, Math.min(100,
+          Math.round((STRATEGY_WEIGHT[candidate.strategy] ?? 50) * 0.8 + candidate.score * 0.2)
         ));
+        // Generated-looking IDs are unstable across builds/sessions. Keep them
+        // visible as alternatives, but never let them outrank semantic locators
+        // or a structural fallback solely because their raw score is high.
+        const score = dynamic ? Math.min(25, baseScore) : baseScore;
         return {
           locator: toLocator(candidate),
           strategy: candidate.strategy,
