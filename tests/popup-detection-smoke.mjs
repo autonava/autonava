@@ -47,6 +47,14 @@ try {
   const nextPopup = await nextPopupPromise;
   assert.equal(browser.activePageId(), nextPopup.targetId);
 
+  // A new page with no opener must not be mistaken for this popup by default.
+  await browser.switchPage(openerId);
+  const unrelatedWait = browser.waitForPopup({ timeoutMs: 250, switchTo: false });
+  const unrelatedPageId = await browser.newPage('about:blank');
+  await assert.rejects(unrelatedWait, /Timed out waiting for a popup/);
+  await browser.closePage(unrelatedPageId);
+  await browser.switchPage(openerId);
+
   console.log('AutoNava popup detection smoke tests: PASS');
 } finally {
   await browser.close();
