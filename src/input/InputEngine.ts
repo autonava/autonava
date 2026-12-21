@@ -128,17 +128,45 @@ export class InputEngine {
   async clear(locator: Locator): Promise<void> {
     await this.first(locator);
     await this.assertActionable(locator, 'clear');
-    await this.focus(locator);
-    const isMac = this.platform === 'darwin';
-    const modifierKey = isMac ? 'Meta' : 'Control';
-    const modifierCode = isMac ? 'MetaLeft' : 'ControlLeft';
-    const modifierMask = isMac ? 4 : 2;
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: modifierKey, code: modifierCode }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: modifierMask }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: modifierMask }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: modifierKey, code: modifierCode }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace' }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace' }, this.sessionId);
+    const expression = `(() => {
+      const e = ${deepResolveExpression(locator)};
+      e.focus();
+      if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) {
+        try {
+          e.setSelectionRange(0, e.value.length);
+          return true;
+        } catch {
+          // Some input types (for example number/date) do not expose text selection.
+          e.value = '';
+          e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+          e.dispatchEvent(new Event('change', { bubbles: true }));
+          return false;
+        }
+      }
+      if (e.isContentEditable) {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const selection = document.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return true;
+      }
+      throw new Error('Target does not support text clearing');
+    })()`;
+    const selection = await this.cdp.send<any>('Runtime.evaluate', {
+      expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
+    }, this.sessionId);
+    if (selection?.exceptionDetails) {
+      throw new Error(selection.exceptionDetails.exception?.description ?? selection.exceptionDetails.text ?? 'Unable to select text for clearing');
+    }
+    if (selection?.result?.value === true) {
+      await this.cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8
+      }, this.sessionId);
+      await this.cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8
+      }, this.sessionId);
+    }
   }
 
   async submit(locator: Locator): Promise<void> {
