@@ -3,11 +3,16 @@ import { InputEngine } from '../dist/src/input/InputEngine.js';
 
 async function clearWithPlatform(platform) {
   const commands = [];
+  let evaluationCount = 0;
   const cdp = {
     async send(method, params = {}) {
       commands.push({ method, params });
       if (method === 'Runtime.evaluate') {
-        return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } };
+        evaluationCount += 1;
+        if (evaluationCount === 1) {
+          return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } };
+        }
+        return { result: { value: true } };
       }
       return {};
     }
