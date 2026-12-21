@@ -94,11 +94,16 @@ export class InputEngine {
     const result = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
-    if (result.exceptionDetails) {
+    if (result?.exceptionDetails) {
       const message = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Element actionability check failed';
       throw new Error(message);
     }
-    return result.result.value as ActionabilityResult;
+    const value = result?.result?.value;
+    if (!value || typeof value.x !== 'number' || typeof value.y !== 'number' ||
+        typeof value.width !== 'number' || typeof value.height !== 'number') {
+      throw new Error('Element actionability check returned no usable geometry from Chromium');
+    }
+    return value as ActionabilityResult;
   }
 
   async click(locator: Locator): Promise<void> {
