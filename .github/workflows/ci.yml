@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop, 'stage3/**']
 
 permissions:
   contents: read
@@ -25,10 +25,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -51,12 +51,14 @@ jobs:
       - name: Test Chromium executable resolution
         run: node tests/chromium-launcher-smoke.mjs
 
+      - name: Run CDP client lifecycle tests
+        run: node tests/cdp-client-lifecycle-smoke.mjs
+
       - name: Run recorder tests
         run: node tests/recorder-smoke.mjs
 
       - name: Run workflow replay tests
         run: node tests/replay-smoke.mjs
-
       - name: Run navigation wait tests
         run: node tests/wait-for-navigation-smoke.mjs
 
@@ -69,6 +71,9 @@ jobs:
       - name: Run DOM and wait tests
         run: node tests/dom-v05-smoke.mjs
 
+      - name: Run Locator Engine 2.0 tests
+        run: node tests/locator-engine-v2-smoke.mjs
+
       - name: Run tab management tests
         run: node tests/tab-management-smoke.mjs
 
@@ -78,11 +83,14 @@ jobs:
       - name: Run popup lifecycle regression tests
         run: node tests/popup-lifecycle-smoke.mjs
 
+      - name: Run browser lifecycle regression tests
+        run: node tests/browser-lifecycle-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 
       - name: Upload npm alpha package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: autonava-npm-package
           path: "*.tgz"
@@ -90,7 +98,7 @@ jobs:
 
       - name: Upload failure evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: autonava-failure-evidence
           path: |
