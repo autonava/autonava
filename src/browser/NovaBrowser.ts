@@ -3,6 +3,7 @@ import { CdpClient } from '../cdp/CdpClient.js';
 import { LocatorEngine, type Locator, type LocatorFallbackCandidate, type LocatorResolution } from '../dom/LocatorEngine.js';
 import { InputEngine } from '../input/InputEngine.js';
 import { DOMCaptureEngine, type CaptureOptions, type ElementCapture } from '../dom/DOMCaptureEngine.js';
+import { LocatorReviewEngine, type LocatorReviewReport } from '../dom/LocatorReviewEngine.js';
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
@@ -824,6 +825,11 @@ export class NovaBrowser {
   }
 
   async captureDOM(options: CaptureOptions = {}): Promise<ElementCapture[]> { return this.domCapture.captureAll(options); }
+  /** Inspect the current page and recommend unique, comparatively stable locators. */
+  async reviewLocators(options: CaptureOptions = {}): Promise<LocatorReviewReport> {
+    const captures = await this.domCapture.captureAll(options);
+    return new LocatorReviewEngine().review(captures);
+  }
   async inspectElement(locator: Locator): Promise<ElementCapture> { return this.domCapture.inspect(locator); }
   async getText(locator: Locator): Promise<string> {
     const matches = await this.locators.find(locator);

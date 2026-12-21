@@ -86,6 +86,9 @@ jobs:
       - name: Run browser lifecycle regression tests
         run: node tests/browser-lifecycle-smoke.mjs
 
+      - name: Run locator review agent tests
+        run: node tests/locator-review-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 

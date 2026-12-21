@@ -95,7 +95,7 @@ const FIND_ELEMENT = String.raw`(locator) => {
   else if (l.type === 'css') nodes = Array.from(document.querySelectorAll(l.value));
   else if (l.type === 'id') { const e = document.getElementById(l.value); nodes = e ? [e] : []; }
   else if (l.type === 'name') nodes = Array.from(document.getElementsByName(l.value));
-  else if (l.type === 'testid') nodes = Array.from(document.querySelectorAll('[data-testid]')).filter(e => e.getAttribute('data-testid') === l.value);
+  else if (l.type === 'testid') nodes = Array.from(document.querySelectorAll('[data-testid], [data-test], [data-qa]')).filter(e => e.getAttribute('data-testid') === l.value || e.getAttribute('data-test') === l.value || e.getAttribute('data-qa') === l.value);
   else if (l.type === 'aria-label' || l.type === 'placeholder') nodes = Array.from(document.querySelectorAll('[' + l.type + ']')).filter(e => e.getAttribute(l.type) === l.value);
   else if (l.type === 'class') nodes = Array.from(document.getElementsByClassName(l.value));
   else if (l.type === 'text') nodes = Array.from(document.querySelectorAll('body *')).filter(e => e.children.length === 0 && (e.textContent || '').trim().includes(l.value));
