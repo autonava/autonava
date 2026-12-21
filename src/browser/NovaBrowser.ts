@@ -407,6 +407,7 @@ export class NovaBrowser {
       await navigationReady;
     } catch (error) {
       complete(error instanceof Error ? error : new Error(String(error)));
+      await navigationReady.catch(() => undefined);
       throw error;
     }
 
