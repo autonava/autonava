@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AutoNavaBrowser } from '../dist/src/index.js';
+import { CdpClient } from '../dist/src/cdp/CdpClient.js';
 
 class FakeCdp {
   listeners = new Map();
@@ -63,5 +64,74 @@ assert.equal(cdp.listeners.get('Page.lifecycleEvent')?.size ?? 0, 0,
   'Navigation listeners should be removed after completion');
 assert.equal(cdp.listeners.get('Page.navigatedWithinDocument')?.size ?? 0, 0,
   'Same-document listeners should be removed after completion');
+
+// Switching away from the page while open() is waiting must reject
+// promptly instead of waiting for the navigation timeout.
+async function expectOpenInterruption(eventName, params, expectedError) {
+  const interruptedBrowser = new AutoNavaBrowser();
+  const interruptedCdp = new FakeCdp();
+  Object.defineProperty(interruptedBrowser, 'cdp', { value: interruptedCdp });
+  interruptedBrowser.sessionId = 'interrupted-session';
+  interruptedBrowser.targetId = 'interrupted-target';
+  interruptedBrowser.mainFrameId = 'main-frame';
+  interruptedBrowser.refreshExecutionContext = async () => {};
+  interruptedBrowser.initializeEngines = () => {};
+
+  const pending = interruptedBrowser.open('https://example.test/interrupted');
+  await new Promise(resolve => setImmediate(resolve));
+  interruptedCdp.emit(eventName, params);
+  await assert.rejects(pending, expectedError);
+  assert.equal(interruptedCdp.listeners.get('Page.lifecycleEvent')?.size ?? 0, 0);
+  assert.equal(interruptedCdp.listeners.get('Page.navigatedWithinDocument')?.size ?? 0, 0);
+  assert.equal(interruptedCdp.listeners.get('Target.detachedFromTarget')?.size ?? 0, 0);
+  assert.equal(interruptedCdp.listeners.get('CDP.disconnected')?.size ?? 0, 0);
+}
+
+await expectOpenInterruption(
+  'Target.detachedFromTarget',
+  { sessionId: 'interrupted-session' },
+  /was detached while navigating/
+);
+await expectOpenInterruption('CDP.disconnected', {}, /connection closed while navigating/);
+
+// CdpClient must publish transport closure to operations waiting on protocol
+// events, not only reject commands already in flight.
+const originalWebSocketDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+class ClosedWebSocket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = ClosedWebSocket.CONNECTING;
+  constructor() {
+    super();
+    queueMicrotask(() => {
+      this.readyState = ClosedWebSocket.OPEN;
+      this.dispatchEvent(new Event('open'));
+    });
+  }
+  send() {}
+  close() {
+    this.readyState = ClosedWebSocket.CLOSED;
+    this.dispatchEvent(new Event('close'));
+  }
+}
+Object.defineProperty(globalThis, 'WebSocket', {
+  configurable: true, writable: true, value: ClosedWebSocket
+});
+try {
+  const disconnectedClient = new CdpClient();
+  let disconnectEvents = 0;
+  await disconnectedClient.connect('ws://autonava.test/devtools');
+  disconnectedClient.on('CDP.disconnected', () => { disconnectEvents += 1; });
+  await disconnectedClient.close();
+  assert.equal(disconnectEvents, 1, 'CdpClient must publish exactly one disconnect event');
+} finally {
+  if (originalWebSocketDescriptor) {
+    Object.defineProperty(globalThis, 'WebSocket', originalWebSocketDescriptor);
+  } else {
+    delete globalThis.WebSocket;
+  }
+}
 
 console.log('AutoNava open navigation correlation smoke tests: PASS');
