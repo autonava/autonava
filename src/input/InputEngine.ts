@@ -17,7 +17,13 @@ function deepResolveExpression(locator: Locator): string {
     }\n    else e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;\n    if(!e)throw new Error('Element not found'); return e; })()`;}
 
 export class InputEngine {
-  constructor(private cdp: CdpClient, private sessionId: string, private contextId: number, private locators: LocatorEngine) {}
+  constructor(
+    private cdp: CdpClient,
+    private sessionId: string,
+    private contextId: number,
+    private locators: LocatorEngine,
+    private platform: string = process.platform
+  ) {}
 
   private async first(locator: Locator) {
     const matches = await this.locators.find(locator);
@@ -44,12 +50,33 @@ export class InputEngine {
 
   async clear(locator: Locator): Promise<void> {
     await this.first(locator); await this.focus(locator);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft' }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2 }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2 }, this.sessionId);
-    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' }, this.sessionId);
+    const isMac = this.platform === 'darwin';
+    const modifierKey = isMac ? 'Meta' : 'Control';
+    const modifierCode = isMac ? 'MetaLeft' : 'ControlLeft';
+    const modifierMask = isMac ? 4 : 2;
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: modifierKey, code: modifierCode }, this.sessionId);
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: modifierMask }, this.sessionId);
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: modifierMask }, this.sessionId);
+    await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: modifierKey, code: modifierCode }, this.sessionId);
     await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace' }, this.sessionId);
     await this.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace' }, this.sessionId);
+  }
+
+  async submit(locator: Locator): Promise<void> {
+    await this.first(locator);
+    const expression = `(() => {
+      const e=${deepResolveExpression(locator)};
+      if (e instanceof HTMLFormElement) { e.requestSubmit(); return true; }
+      if (e instanceof HTMLButtonElement && e.type === 'submit') { e.click(); return true; }
+      if (e instanceof HTMLInputElement && (e.type === 'submit' || e.type === 'image')) { e.click(); return true; }
+      throw new Error('Submit locator must resolve to a form or submit control');
+    })()`;
+    const result = await this.cdp.send<any>('Runtime.evaluate', {
+      expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
+    }, this.sessionId);
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Form submission failed');
+    }
   }
 
   async press(key: string): Promise<void> {
