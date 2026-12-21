@@ -6,7 +6,7 @@ try {
   await browser.setContent(`<!doctype html><html><body>
     <button data-testid="save-action">Save</button>
     <button class="generated-action-938475">Generated</button>
-    <button>Duplicate</button><button>Duplicate again</button>
+    <button data-testid="duplicate-action">Duplicate</button><button data-testid="duplicate-action">Duplicate again</button>
   </body></html>`);
 
   const report = await browser.reviewLocators();
