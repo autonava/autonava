@@ -93,13 +93,15 @@ if (process.platform !== 'win32') {
   await writeFile(
     fakeChromium,
     `#!/bin/sh
+profile=''
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) printf '%s' "${arg#*=}" > "${profileMarker}" ;;
+    --user-data-dir=*) profile="${arg#*=}" ;;
   esac
 done
-printf '%s' "$$" > "${pidMarker}"
-printf '1\\n/devtools/browser/fake\\n' > "$(sed -n 's/^--user-data-dir=//p' /proc/$$/cmdline 2>/dev/null | head -n 1)/DevToolsActivePort"
+printf '%s' "$profile" > "${profileMarker}"
+printf '%s' "$" > "${pidMarker}"
+printf '1\\n/devtools/browser/fake\\n' > "$profile/DevToolsActivePort"
 exec sleep 30
 `,
     'utf8'
