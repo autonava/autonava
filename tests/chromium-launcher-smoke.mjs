@@ -84,14 +84,16 @@ if (process.platform !== 'win32') {
   const writeActivePort = true;
   await writeFile(
     fakeBrowser,
-    `#!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
-const profileArg = process.argv.find(arg => arg.startsWith('--user-data-dir='));
+    `#!/bin/sh
+exec node -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const profileArg = process.argv.find(arg => arg.startsWith("--user-data-dir="));
 if (${writeActivePort ? 'true' : 'false'} && profileArg) {
-  fs.writeFileSync(path.join(profileArg.slice('--user-data-dir='.length), 'DevToolsActivePort'), '9222\\n/devtools/browser/fake');
+  fs.writeFileSync(path.join(profileArg.slice("--user-data-dir=".length), "DevToolsActivePort"), "9222\\n/devtools/browser/fake");
 }
 setInterval(() => {}, 1000);
+' "$@"
 `,
     'utf8'
   );
