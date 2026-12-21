@@ -27,6 +27,7 @@ const browser = new AutoNavaBrowser();
 const cdp = new FakeCdp();
 Object.defineProperty(browser, 'cdp', { value: cdp });
 browser.sessionId = 'active-session';
+browser.targetId = 'active-target';
 browser.mainFrameId = 'main-frame';
 
 let refreshed = 0;
@@ -64,6 +65,66 @@ assert.equal(cdp.listeners.get('Page.lifecycleEvent')?.size ?? 0, 0,
   'Navigation listeners should be removed after completion');
 assert.equal(cdp.listeners.get('Page.navigatedWithinDocument')?.size ?? 0, 0,
   'Same-document listeners should be removed after completion');
+
+// Same-document URLs can be normalized by Chromium (for example, an
+// origin without an explicit trailing slash). Compare canonical URLs rather
+// than requiring byte-for-byte equality with the original input.
+class SameDocumentFakeCdp extends FakeCdp {
+  async send(method) {
+    assert.equal(method, 'Page.navigate');
+    this.emit('Page.navigatedWithinDocument', {
+      frameId: 'main-frame', url: 'https://example.test/#route'
+    }, 'same-document-session');
+    return { frameId: 'main-frame' };
+  }
+}
+const sameDocumentBrowser = new AutoNavaBrowser();
+const sameDocumentCdp = new SameDocumentFakeCdp();
+Object.defineProperty(sameDocumentBrowser, 'cdp', { value: sameDocumentCdp });
+sameDocumentBrowser.sessionId = 'same-document-session';
+sameDocumentBrowser.targetId = 'same-document-target';
+sameDocumentBrowser.mainFrameId = 'main-frame';
+let sameDocumentRefreshes = 0;
+sameDocumentBrowser.refreshExecutionContext = async () => { sameDocumentRefreshes += 1; };
+sameDocumentBrowser.initializeEngines = () => {};
+await sameDocumentBrowser.open('https://example.test#route');
+assert.equal(sameDocumentRefreshes, 1, 'normalized same-document navigation must complete open()');
+
+
+// waitForNavigation must retain the loader observed from the final frame tree,
+// not overwrite it with a loader captured before execution-context refresh.
+const loaderBrowser = new AutoNavaBrowser();
+const loaderListeners = new Map();
+const loaderCdp = {
+  on(eventName, callback) {
+    const listeners = loaderListeners.get(eventName) ?? new Set();
+    listeners.add(callback);
+    loaderListeners.set(eventName, listeners);
+    return () => listeners.delete(callback);
+  },
+  async send(method) {
+    if (method === 'Page.getFrameTree') {
+      return { frameTree: { frame: { id: 'main-frame', loaderId: 'latest-loader' } } };
+    }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 77 };
+    if (method === 'Runtime.evaluate') return { result: { value: 'complete' } };
+    throw new Error(`Unexpected CDP command: ${method}`);
+  }
+};
+Object.defineProperty(loaderBrowser, 'cdp', { value: loaderCdp });
+loaderBrowser.sessionId = 'loader-session';
+loaderBrowser.targetId = 'loader-target';
+loaderBrowser.mainFrameId = 'main-frame';
+loaderBrowser.mainFrameLoaderId = 'old-loader';
+loaderBrowser.refreshExecutionContext = async (sessionId) => {
+  assert.equal(sessionId, 'loader-session');
+  loaderBrowser.mainFrameLoaderId = 'latest-loader';
+};
+loaderBrowser.initializeEngines = () => {};
+await loaderBrowser.waitForNavigation({ waitUntil: 'load', timeoutMs: 1000 });
+assert.equal(loaderBrowser.mainFrameLoaderId, 'latest-loader',
+  'navigation completion must not roll back the current main-frame loader');
+
 
 // Switching away from the page while open() is waiting must reject
 // promptly instead of waiting for the navigation timeout.
