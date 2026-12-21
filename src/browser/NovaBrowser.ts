@@ -435,28 +435,26 @@ export class NovaBrowser {
       throw new Error('Navigation timeoutMs must be a positive finite number');
     }
 
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const frameId = this.mainFrameId;
-    if (!frameId) throw new Error('Main frame is not initialized');
+    if (!sessionId || !targetId || !frameId) throw new Error('No active page is available for navigation');
 
     const startingLoaderId = this.mainFrameLoaderId;
-    const expectedLifecycle = waitUntil === 'domcontentloaded' ? 'DOMContentLoaded' : 'load';
+    let settled = false;
+    let polling = false;
+    let timer: NodeJS.Timeout | undefined;
+    let pollTimer: NodeJS.Timeout | undefined;
+    let offWithinDocument = () => {};
+    let offDetached = () => {};
 
-    return new Promise<void>((resolve, reject) => {
-      let settled = false;
-      let completing = false;
-      let candidateLoaderId: string | undefined;
-      let offFrameNavigated = () => {};
-      let offWithinDocument = () => {};
-      let offLifecycle = () => {};
-      let timer: NodeJS.Timeout | undefined;
-
+    await new Promise<void>((resolve, reject) => {
       const cleanup = (): void => {
-        offFrameNavigated();
-        offWithinDocument();
-        offLifecycle();
         if (timer) clearTimeout(timer);
+        if (pollTimer) clearTimeout(pollTimer);
+        offWithinDocument();
+        offDetached();
       };
-
       const finish = (error?: Error): void => {
         if (settled) return;
         settled = true;
@@ -465,11 +463,14 @@ export class NovaBrowser {
         else resolve();
       };
 
-      const finishAfterDocumentReady = async (loaderId?: string): Promise<void> => {
-        if (settled || completing) return;
-        completing = true;
-        if (loaderId) this.mainFrameLoaderId = loaderId;
+      const finishAfterNavigation = async (loaderId?: string): Promise<void> => {
+        if (settled) return;
+        if (this.sessionId !== sessionId) {
+          finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+          return;
+        }
         try {
+          if (loaderId) this.mainFrameLoaderId = loaderId;
           await this.refreshExecutionContext();
           if (settled) return;
           this.initializeEngines();
@@ -479,35 +480,73 @@ export class NovaBrowser {
         }
       };
 
-      offFrameNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId) return;
-        const frame = params.frame as { id?: string; loaderId?: string } | undefined;
-        if (frame?.id !== frameId || !frame.loaderId) return;
-        if (startingLoaderId && frame.loaderId === startingLoaderId) return;
-
-        candidateLoaderId = frame.loaderId;
-        if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
-      });
-
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
-        // Same-document navigations (hash changes / history.pushState) retain the
-        // current execution context, so no isolated world refresh is required.
+        if (eventSessionId !== sessionId || params.frameId !== frameId) return;
+        if (this.sessionId !== sessionId) {
+          finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+          return;
+        }
+        // Same-document SPA and hash changes keep the current execution context.
         finish();
       });
 
-      offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
-        if (params.name !== expectedLifecycle || typeof params.loaderId !== 'string') return;
-        if (startingLoaderId && params.loaderId === startingLoaderId) return;
-        if (candidateLoaderId && params.loaderId !== candidateLoaderId) return;
-        void finishAfterDocumentReady(params.loaderId);
+      offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          finish(new Error(`Browser page ${targetId} was detached while waiting for navigation`));
+        }
       });
+
+      // Event delivery differs for some Chromium navigation paths. Poll the
+      // main-frame loader directly so data: URLs and headless link navigations
+      // are not dependent on Page.lifecycleEvent being emitted.
+      const poll = async (): Promise<void> => {
+        if (settled || polling) return;
+        polling = true;
+        try {
+          if (this.sessionId !== sessionId) {
+            finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+            return;
+          }
+          const tree = await this.cdp.send<any>('Page.getFrameTree', {}, sessionId);
+          if (this.sessionId !== sessionId) {
+            finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+            return;
+          }
+          const frame = tree?.frameTree?.frame as { id?: string; loaderId?: string } | undefined;
+          if (frame?.id === frameId && frame.loaderId && frame.loaderId !== startingLoaderId) {
+            if (waitUntil === 'commit') {
+              await finishAfterNavigation(frame.loaderId);
+              return;
+            }
+
+            const ready = await this.cdp.send<any>('Runtime.evaluate', {
+              expression: 'document.readyState',
+              returnByValue: true,
+              awaitPromise: true
+            }, sessionId);
+            const state = ready?.result?.value;
+            const isReady = waitUntil === 'domcontentloaded'
+              ? state === 'interactive' || state === 'complete'
+              : state === 'complete';
+            if (isReady) {
+              await finishAfterNavigation(frame.loaderId);
+              return;
+            }
+          }
+        } catch {
+          // A navigation can destroy the old execution context between polls.
+          // Retry against Page.getFrameTree until the requested timeout.
+        } finally {
+          polling = false;
+        }
+        if (!settled) pollTimer = setTimeout(() => { void poll(); }, 50);
+      };
 
       timer = setTimeout(() => {
         finish(new Error(`Timed out waiting for main-frame navigation (waitUntil=${waitUntil}) after ${timeoutMs}ms`));
       }, timeoutMs);
       timer.unref?.();
+      void poll();
     });
   }
 
