@@ -53,6 +53,18 @@ assert.equal(stillValid.healed, false);
 assert.equal(stillValid.originalFound, true);
 assert.equal(stillValid.locator.type, 'id');
 
+const staleUniqueId = await engine.resolve(snapshot, {
+  async find(locator) {
+    if (locator.type === 'id') return [{ ...matchingButton, text: 'Delete account', attributes: { id: 'save-123456' } }];
+    if (locator.type === 'testid') return [matchingButton];
+    return [];
+  }
+});
+assert.equal(staleUniqueId.healed, true,
+  'a unique original locator pointing to a different element must not be trusted');
+assert.equal(staleUniqueId.locator.type, 'testid');
+assert.ok(staleUniqueId.attempts.some(attempt => attempt.status === 'identity-mismatch'));
+
 const ambiguous = await engine.resolve(snapshot, {
   async find(locator) {
     if (locator.type === 'id') return [];
