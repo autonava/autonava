@@ -25,6 +25,11 @@ export class CdpClient {
     });
     this.socket.addEventListener('message', event => this.onMessage(String(event.data)));
     this.socket.addEventListener('close', () => {
+      // Surface transport loss to long-running browser operations that are
+      // waiting for protocol lifecycle events rather than pending commands.
+      for (const callback of this.listeners.get('CDP.disconnected') ?? []) {
+        try { callback({}); } catch { /* disconnect observers must not block cleanup */ }
+      }
       for (const [id, item] of this.pending) {
         clearTimeout(item.timer);
         item.reject(new Error(`CDP connection closed while command ${id} was pending`));
