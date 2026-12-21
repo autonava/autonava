@@ -24,20 +24,14 @@ async function clearWithPlatform(platform) {
     .map(command => command.params);
 }
 
-const macKeys = await clearWithPlatform('darwin');
-assert.ok(macKeys.some(key => key.type === 'keyDown' && key.key === 'Meta' && key.code === 'MetaLeft'),
-  'macOS clear should press Meta');
-assert.ok(macKeys.some(key => key.type === 'keyDown' && key.key === 'a' && key.modifiers === 4),
-  'macOS select-all should use the CDP Meta modifier bit');
-
-const linuxKeys = await clearWithPlatform('linux');
-assert.ok(linuxKeys.some(key => key.type === 'keyDown' && key.key === 'Control' && key.code === 'ControlLeft'),
-  'Linux clear should press Control');
-assert.ok(linuxKeys.some(key => key.type === 'keyDown' && key.key === 'a' && key.modifiers === 2),
-  'Linux select-all should use the CDP Control modifier bit');
-
-const windowsKeys = await clearWithPlatform('win32');
-assert.ok(windowsKeys.some(key => key.type === 'keyDown' && key.key === 'Control'),
-  'Windows clear should continue to use Control');
+for (const os of ['darwin', 'linux', 'win32']) {
+  const keys = await clearWithPlatform(os);
+  assert.ok(keys.some(key => key.type === 'keyDown' && key.key === 'Backspace' && key.code === 'Backspace'),
+    `${os} clear should dispatch Backspace after selecting the target contents`);
+  assert.ok(keys.some(key => key.type === 'keyUp' && key.key === 'Backspace'),
+    `${os} clear should release Backspace`);
+  assert.ok(!keys.some(key => key.key === 'a' || key.key === 'Control' || key.key === 'Meta'),
+    `${os} clear should not rely on a platform-specific select-all chord`);
+}
 
 console.log('AutoNava input platform smoke tests: PASS');
