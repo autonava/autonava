@@ -38,9 +38,9 @@ export interface LocatorHealingResult {
 }
 
 const normalize = (value: string | undefined): string =>
-  (value ?? '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  (value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-const DYNAMIC_ID = /(?:^|[-_])[0-9a-f]{8,}(?:$|[-_])|(?:^|[-_])\\d{4,}(?:$|[-_])/i;
+const DYNAMIC_ID = /(?:^|[-_])[0-9a-f]{8,}(?:$|[-_])|(?:^|[-_])\d{4,}(?:$|[-_])/i;
 const ATTRIBUTE_KEYS = ['data-testid', 'data-test', 'data-qa', 'aria-label', 'name', 'placeholder', 'title', 'role'];
 
 /**
