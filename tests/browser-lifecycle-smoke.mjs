@@ -111,9 +111,16 @@ const inFlightOutcome = inFlightWait.then(
   () => ({ status: 'resolved' }),
   error => ({ status: 'rejected', error })
 );
+const inFlightNavigation = closingBrowser.waitForNavigation({ timeoutMs: 5000 });
+const navigationOutcome = inFlightNavigation.then(
+  () => ({ status: 'resolved' }),
+  error => ({ status: 'rejected', error })
+);
 await closingBrowser.wait(100);
 await closingBrowser.close();
 assert.equal((await inFlightOutcome).status, 'rejected');
+assert.equal((await navigationOutcome).status, 'rejected',
+  'browser shutdown must reject event-driven navigation waits immediately');
 
 // Exercise browser-level cleanup after Chromium has started but CDP connection
 // fails. The fake process records its profile and PID so cleanup is observable.
