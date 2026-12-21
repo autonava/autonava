@@ -32,6 +32,12 @@ export interface PopupWaitOptions {
   timeoutMs?: number;
   /** Switch AutoNava's active CDP session to the popup after detecting it. Defaults to true. */
   switchTo?: boolean;
+  /**
+   * Also accept newly-created page targets that have no opener metadata.
+   * This is useful for noopener popups, but an unrelated page created at the
+   * same time can be mistaken for the popup. Defaults to false.
+   */
+  allowUnverified?: boolean;
 }
 
 export class NovaBrowser {
@@ -156,6 +162,7 @@ export class NovaBrowser {
   async waitForPopup(options: PopupWaitOptions = {}): Promise<BrowserPageInfo> {
     const timeoutMs = options.timeoutMs ?? 10000;
     const switchTo = options.switchTo ?? true;
+    const allowUnverified = options.allowUnverified ?? false;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new Error('Popup timeoutMs must be a positive finite number');
     }
@@ -198,16 +205,16 @@ export class NovaBrowser {
         off = this.cdp.on('Target.targetCreated', params => {
           const target = params.targetInfo as BrowserPageInfo | undefined;
           if (!target || target.type !== 'page') return;
-          // A targetCreated event arrived after this waiter was armed, so it is
-          // new by definition. When Chromium supplies an opener, still verify
-          // that it belongs to the currently active page.
-          if (target.openerId && target.openerId !== openerId) return;
+          // Prefer a positive opener match. Targets with no opener metadata
+          // are accepted only when the caller explicitly opts into the
+          // ambiguity (for example, for noopener popups).
+          if (target.openerId !== openerId && !(allowUnverified && !target.openerId)) return;
           finish(undefined, target);
         });
 
         const isNewCandidate = (target: BrowserPageInfo | undefined): target is BrowserPageInfo => {
           if (!target || target.type !== 'page' || existingIds.has(target.targetId)) return false;
-          return !target.openerId || target.openerId === openerId;
+          return target.openerId === openerId || (allowUnverified && !target.openerId);
         };
 
         // Polling is a fallback for Chromium versions that omit or delay the
@@ -337,14 +344,73 @@ export class NovaBrowser {
   }
 
   async open(url: string): Promise<void> {
-    const load = new Promise<void>(resolve => {
-      const off = this.cdp.on('Page.loadEventFired', () => { off(); resolve(); });
-      const timer = setTimeout(() => { off(); resolve(); }, 10000);
+    const sessionId = this.sessionId;
+    const frameId = this.mainFrameId;
+    if (!sessionId || !frameId) throw new Error('No active page is available for navigation');
+
+    let expectedLoaderId: string | undefined;
+    const observedLoaders = new Set<string>();
+    const observedSameDocumentUrls = new Set<string>();
+    let settled = false;
+    let offLifecycle = () => {};
+    let offWithinDocument = () => {};
+    let timer: NodeJS.Timeout | undefined;
+    let complete!: (error?: Error) => void;
+
+    const navigationReady = new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        offLifecycle();
+        offWithinDocument();
+        if (timer) clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      };
+      complete = finish;
+
+      // Page.loadEventFired has no loader or frame identity. Use lifecycle
+      // events instead and correlate the event with Page.navigate's loaderId.
+      offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
+        if (eventSessionId !== sessionId || sessionId !== this.sessionId) return;
+        if (params.frameId !== frameId || params.name !== 'load' || typeof params.loaderId !== 'string') return;
+        observedLoaders.add(params.loaderId);
+        if (expectedLoaderId && params.loaderId === expectedLoaderId) finish();
+      });
+      offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
+        if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
+        if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
+        if (!expectedLoaderId && params.url === url) finish();
+      });
+      timer = setTimeout(() => {
+        finish(new Error(`Timed out waiting for navigation to complete: ${url}`));
+      }, 10000);
       timer.unref?.();
     });
-    const result = await this.cdp.send<any>('Page.navigate', { url }, this.sessionId);
-    if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
-    await load;
+
+    try {
+      const result = await this.cdp.send<{ errorText?: string; frameId?: string; loaderId?: string; isDownload?: boolean }>(
+        'Page.navigate', { url }, sessionId
+      );
+      if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
+      if (result.frameId && result.frameId !== frameId) {
+        throw new Error('Navigation completed for a different frame than the active main frame');
+      }
+      if (result.isDownload) throw new Error('Navigation resulted in a download instead of a document load');
+
+      expectedLoaderId = result.loaderId;
+      if (expectedLoaderId && observedLoaders.has(expectedLoaderId)) complete();
+      else if (!expectedLoaderId && observedSameDocumentUrls.has(url)) complete();
+
+      await navigationReady;
+    } catch (error) {
+      complete(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+
+    if (sessionId !== this.sessionId) {
+      throw new Error('The active browser page changed while navigation was in progress');
+    }
     await this.refreshExecutionContext();
     this.initializeEngines();
   }
