@@ -27,6 +27,9 @@ export function validateWorkflow(input: unknown): NovaWorkflow {
       const locator = step.locator as Record<string, unknown>;
       if (typeof locator.strategy !== 'string' || typeof locator.value !== 'string' || locator.value.length > 4096) throw new Error(`Step ${index + 1} has an invalid locator`);
     }
+    if (step.action === 'submit' && step.locator === undefined) {
+      throw new Error(`Step ${index + 1} submit action requires a form or submit-control locator`);
+    }
     if (step.sensitive === true && step.value !== undefined) throw new Error(`Sensitive step ${index + 1} must not contain a value`);
     if (step.value !== undefined && typeof step.value !== 'string' && typeof step.value !== 'boolean') throw new Error(`Step ${index + 1} has an unsupported value type`);
     return step as unknown as RecordedStep;

@@ -57,6 +57,15 @@ jobs:
       - name: Run workflow replay tests
         run: node tests/replay-smoke.mjs
 
+      - name: Run navigation wait tests
+        run: node tests/wait-for-navigation-smoke.mjs
+
+      - name: Run navigation event correlation tests
+        run: node tests/open-navigation-smoke.mjs
+
+      - name: Run input platform tests
+        run: node tests/input-platform-smoke.mjs
+
       - name: Run DOM and wait tests
         run: node tests/dom-v05-smoke.mjs
 
@@ -75,8 +84,8 @@ jobs:
       - name: Upload npm alpha package
         uses: actions/upload-artifact@v4
         with:
-          name: autonava-core-0.5.0-alpha.1
-          path: autonava-core-0.5.0-alpha.1.tgz
+          name: autonava-npm-package
+          path: "*.tgz"
           if-no-files-found: error
 
       - name: Upload failure evidence

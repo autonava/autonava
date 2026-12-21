@@ -14,7 +14,9 @@ export class CdpClient {
   private nextId = 0;
   private pending = new Map<number, PendingCommand>();
   private listeners = new Map<string, Set<(params: any, sessionId?: string) => void>>();
+  private disconnectNotified = false;
   async connect(url: string): Promise<void> {
+    this.disconnectNotified = false;
     this.socket = new WebSocket(url);
     await new Promise<void>((resolve, reject) => {
       const onOpen = () => { cleanup(); resolve(); };
@@ -25,6 +27,9 @@ export class CdpClient {
     });
     this.socket.addEventListener('message', event => this.onMessage(String(event.data)));
     this.socket.addEventListener('close', () => {
+      // Surface transport loss to long-running browser operations that are
+      // waiting for protocol lifecycle events rather than pending commands.
+      this.notifyDisconnected();
       for (const [id, item] of this.pending) {
         clearTimeout(item.timer);
         item.reject(new Error(`CDP connection closed while command ${id} was pending`));
@@ -49,7 +54,17 @@ export class CdpClient {
     return () => set.delete(callback);
   }
   async close(): Promise<void> {
-    if (this.socket && this.socket.readyState < WebSocket.CLOSING) this.socket.close();
+    if (this.socket && this.socket.readyState < WebSocket.CLOSING) {
+      this.notifyDisconnected();
+      this.socket.close();
+    }
+  }
+  private notifyDisconnected(): void {
+    if (this.disconnectNotified) return;
+    this.disconnectNotified = true;
+    for (const callback of [...(this.listeners.get('CDP.disconnected') ?? [])]) {
+      try { callback({}); } catch { /* disconnect observers must not block cleanup */ }
+    }
   }
   private onMessage(raw: string): void {
     let message: any;

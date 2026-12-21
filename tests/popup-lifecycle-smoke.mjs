@@ -39,7 +39,7 @@ try {
   // rel="noopener" deliberately removes the opener relationship. AutoNava
   // must still detect the newly-created page while the wait is armed.
   await browser.switchPage(openerId);
-  const noOpenerPromise = browser.waitForPopup({ timeoutMs: 5000, switchTo: false });
+  const noOpenerPromise = browser.waitForPopup({ timeoutMs: 5000, switchTo: false, allowUnverified: true });
   await browser.click({ type: 'id', value: 'open-noopener' });
   const noOpenerPopup = await noOpenerPromise;
 

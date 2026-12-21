@@ -26,7 +26,7 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Launch and control a local Chromium process.
 - Navigate pages and communicate with Chromium through a native CDP client.
 - Find elements by CSS, XPath, ID, name, class, text, test ID, ARIA label, placeholder and attributes.
-- Click, type, clear, press keys, scroll and select options.
+- Click, type, clear, press keys, scroll, select options and submit HTML forms.
 - Capture DOM metadata and candidate locators.
 - Record selected user interactions to JSON and replay supported workflow actions.
 - Generate HTML execution reports.
@@ -120,7 +120,9 @@ console.log(popup.url);
 console.log(await browser.getText({ type: 'css', value: 'h1' }));
 ```
 
-By default, `waitForPopup()` switches AutoNava to the new page. Use `{ switchTo: false }` to observe the popup without changing the active tab. Popup detection uses Chromium's opener relationship, so targets opened with `noopener` cannot be associated with the opener by this API.
+By default, `waitForPopup()` switches AutoNava to the new page and accepts only targets whose Chromium opener ID matches the active page. Use `{ switchTo: false }` to observe the popup without changing the active tab.
+
+Some Chromium versions or popup configurations may omit opener metadata (including `noopener` cases). To detect those targets, pass `{ allowUnverified: true }`. This is intentionally opt-in: when multiple pages are created concurrently, AutoNava cannot prove which opener-less target is the popup and may adopt an unrelated page.
 
 ## Record and replay
 
@@ -140,8 +142,9 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 Every push to `main` and pull request targeting `main` runs:
 - TypeScript compilation.
 - Chromium recorder smoke tests.
-- JSON workflow replay smoke tests.
-- DOM capture and wait-condition smoke tests.
+- JSON workflow replay and native form-submit smoke tests.
+- Navigation-event correlation and cross-platform keyboard modifier tests.
+- DOM capture and wait-condition smoke tests, tab management and popup lifecycle regressions.
 
 See [GitHub Actions](https://github.com/autonava/autonava/actions).
 
@@ -151,7 +154,7 @@ See [GitHub Actions](https://github.com/autonava/autonava/actions).
 - Deep locator support is experimental and limited to open Shadow DOM roots in the current document. Closed roots and recursive iframe automation are not supported.
 - Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
 - Download management, isolated browser contexts and recursive iframe automation are not implemented yet.
-- Popup detection requires Chromium to expose an opener relationship; popups opened with `noopener` cannot be associated with their originating page.
+- Popup detection verifies the Chromium opener relationship by default. The opt-in `allowUnverified: true` mode can detect targets without opener metadata (including some `noopener` cases), but may confuse an unrelated concurrently-created page with the popup.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.
 - The project has not completed a security audit or broad cross-site compatibility suite.
 
