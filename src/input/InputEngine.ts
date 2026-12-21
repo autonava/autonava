@@ -81,7 +81,7 @@ export class InputEngine {
         const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
         const root = e.getRootNode();
         const top = (root && typeof root.elementFromPoint === 'function' ? root : document).elementFromPoint(x, y);
-        if (top && top !== e && !e.contains(top)) throw new Error('Element is obscured by another element');
+        if (top && top !== e && !e.contains(top) && !(root instanceof ShadowRoot && top === root.host)) throw new Error('Element is obscured by another element');
       }
       if (${JSON.stringify(action)} !== 'click') {
         const tag = e.tagName.toLowerCase();
