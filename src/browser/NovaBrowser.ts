@@ -557,6 +557,9 @@ export class NovaBrowser {
   async clear(locator: Locator): Promise<void> {
     await this.runInputAction(() => this.input.clear(locator));
   }
+  async submit(locator: Locator): Promise<void> {
+    await this.runInputAction(() => this.input.submit(locator));
+  }
   async press(key: string): Promise<void> {
     await this.runInputAction(() => this.input.press(key));
   }
