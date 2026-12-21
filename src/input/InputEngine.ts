@@ -2,36 +2,36 @@ import type { CdpClient } from '../cdp/CdpClient.js';
 import type { Locator, LocatorEngine } from '../dom/LocatorEngine.js';
 
 function deepResolveExpression(locator: Locator): string {
-  return `(() => { const l=${JSON.stringify(locator)}; let e;\\n
-    if(l.type==='deep-css'||l.type==='deep-text'){\\n
-      const roots=[document], seen=new Set(), found=[];\\n
-      while(roots.length){const root=roots.shift();if(!root||seen.has(root))continue;seen.add(root);\\n
-        try{if(l.type==='deep-css')found.push(...Array.from(root.querySelectorAll(l.value)));\\n
-        else found.push(...Array.from(root.querySelectorAll('*')).filter(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value)));}catch{}\\n
-        for(const host of Array.from(root.querySelectorAll('*')))if(host.shadowRoot)roots.push(host.shadowRoot);\\n
-      }\\n
-      if(found.length!==1)throw new Error('Deep locator expected one match, found '+found.length);e=found[0];\\n
-    } else if(l.type==='css') e=document.querySelector(l.value);\\n
-    else if(l.type==='id') e=document.getElementById(l.value);\\n
-    else if(l.type==='name') e=document.getElementsByName(l.value)[0];\\n
-    else if(l.type==='testid') e=Array.from(document.querySelectorAll('[data-testid],[data-test],[data-qa]')).find(x=>x.getAttribute('data-testid')===l.value||x.getAttribute('data-test')===l.value||x.getAttribute('data-qa')===l.value);\\n
-    else if(l.type==='aria-label'||l.type==='placeholder') e=Array.from(document.querySelectorAll('['+l.type+']')).find(x=>x.getAttribute(l.type)===l.value);\\n
-    else if(l.type==='class') e=document.getElementsByClassName(l.value)[0];\\n
-    else if(l.type==='text') e=Array.from(document.querySelectorAll('body *')).find(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value));\\n
-    else if(l.type==='attribute') e=Array.from(document.querySelectorAll('*')).find(x=>x.hasAttribute(l.name)&&x.getAttribute(l.name)===l.value);\\n
-    else if(l.type==='role') {\\n
-      const roleOf=x=>{const r=x.getAttribute('role');if(r)return r.trim().split(/\\\\s+/)[0].toLowerCase();const t=x.tagName.toLowerCase();\\n
-        if(t==='button'||(t==='input'&&['button','submit','reset','image'].includes(x.type)))return 'button';\\n
-        if(t==='a'&&x.hasAttribute('href'))return 'link';if(t==='textarea')return 'textbox';if(t==='select')return x.multiple?'listbox':'combobox';\\n
-        if(t==='option')return 'option';if(t==='input'){if(['text','email','password','tel','url','number'].includes(x.type))return 'textbox';if(x.type==='search')return 'searchbox';if(x.type==='checkbox')return 'checkbox';if(x.type==='radio')return 'radio';}\\n
-        if(/^h[1-6]$/.test(t))return 'heading';if(t==='img')return 'img';if(t==='nav')return 'navigation';if(t==='main')return 'main';if(t==='ul'||t==='ol')return 'list';if(t==='li')return 'listitem';return null;};\\n
-      const nameOf=x=>{const a=x.getAttribute('aria-label');if(a)return a.trim();const lb=x.getAttribute('aria-labelledby');if(lb){const s=lb.split(/\\\\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ').replace(/\\\\s+/g,' ').trim();if(s)return s;}\\n
-        if(x.labels&&x.labels.length)return Array.from(x.labels).map(y=>y.innerText||y.textContent||'').join(' ').replace(/\\\\s+/g,' ').trim();\\n
-        if(x.tagName.toLowerCase()==='img')return x.getAttribute('alt')||'';if(x.tagName.toLowerCase()==='input'&&['button','submit','reset'].includes(x.type))return x.value||'';\\n
-        return (x.innerText||x.textContent||x.getAttribute('title')||'').replace(/\\\\s+/g,' ').trim();};\\n
-      e=Array.from(document.querySelectorAll('body *')).find(x=>roleOf(x)===String(l.role).toLowerCase()&&(l.name===undefined||(l.exact===false?nameOf(x).toLowerCase().includes(l.name.toLowerCase()):nameOf(x)===l.name)));\\n
-    }\\n
-    else e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;\\n
+  return `(() => { const l=${JSON.stringify(locator)}; let e;\n
+    if(l.type==='deep-css'||l.type==='deep-text'){\n
+      const roots=[document], seen=new Set(), found=[];\n
+      while(roots.length){const root=roots.shift();if(!root||seen.has(root))continue;seen.add(root);\n
+        try{if(l.type==='deep-css')found.push(...Array.from(root.querySelectorAll(l.value)));\n
+        else found.push(...Array.from(root.querySelectorAll('*')).filter(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value)));}catch{}\n
+        for(const host of Array.from(root.querySelectorAll('*')))if(host.shadowRoot)roots.push(host.shadowRoot);\n
+      }\n
+      if(found.length!==1)throw new Error('Deep locator expected one match, found '+found.length);e=found[0];\n
+    } else if(l.type==='css') e=document.querySelector(l.value);\n
+    else if(l.type==='id') e=document.getElementById(l.value);\n
+    else if(l.type==='name') e=document.getElementsByName(l.value)[0];\n
+    else if(l.type==='testid') e=Array.from(document.querySelectorAll('[data-testid],[data-test],[data-qa]')).find(x=>x.getAttribute('data-testid')===l.value||x.getAttribute('data-test')===l.value||x.getAttribute('data-qa')===l.value);\n
+    else if(l.type==='aria-label'||l.type==='placeholder') e=Array.from(document.querySelectorAll('['+l.type+']')).find(x=>x.getAttribute(l.type)===l.value);\n
+    else if(l.type==='class') e=document.getElementsByClassName(l.value)[0];\n
+    else if(l.type==='text') e=Array.from(document.querySelectorAll('body *')).find(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value));\n
+    else if(l.type==='attribute') e=Array.from(document.querySelectorAll('*')).find(x=>x.hasAttribute(l.name)&&x.getAttribute(l.name)===l.value);\n
+    else if(l.type==='role') {\n
+      const roleOf=x=>{const r=x.getAttribute('role');if(r)return r.trim().split(/\\s+/)[0].toLowerCase();const t=x.tagName.toLowerCase();\n
+        if(t==='button'||(t==='input'&&['button','submit','reset','image'].includes(x.type)))return 'button';\n
+        if(t==='a'&&x.hasAttribute('href'))return 'link';if(t==='textarea')return 'textbox';if(t==='select')return x.multiple?'listbox':'combobox';\n
+        if(t==='option')return 'option';if(t==='input'){if(['text','email','password','tel','url','number'].includes(x.type))return 'textbox';if(x.type==='search')return 'searchbox';if(x.type==='checkbox')return 'checkbox';if(x.type==='radio')return 'radio';}\n
+        if(/^h[1-6]$/.test(t))return 'heading';if(t==='img')return 'img';if(t==='nav')return 'navigation';if(t==='main')return 'main';if(t==='ul'||t==='ol')return 'list';if(t==='li')return 'listitem';return null;};\n
+      const nameOf=x=>{const a=x.getAttribute('aria-label');if(a)return a.trim();const lb=x.getAttribute('aria-labelledby');if(lb){const s=lb.split(/\\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ').replace(/\\s+/g,' ').trim();if(s)return s;}\n
+        if(x.labels&&x.labels.length)return Array.from(x.labels).map(y=>y.innerText||y.textContent||'').join(' ').replace(/\\s+/g,' ').trim();\n
+        if(x.tagName.toLowerCase()==='img')return x.getAttribute('alt')||'';if(x.tagName.toLowerCase()==='input'&&['button','submit','reset'].includes(x.type))return x.value||'';\n
+        return (x.innerText||x.textContent||x.getAttribute('title')||'').replace(/\\s+/g,' ').trim();};\n
+      e=Array.from(document.querySelectorAll('body *')).find(x=>roleOf(x)===String(l.role).toLowerCase()&&(l.name===undefined||(l.exact===false?nameOf(x).toLowerCase().includes(l.name.toLowerCase()):nameOf(x)===l.name)));\n
+    }\n
+    else e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;\n
     if(!e)throw new Error('Element not found'); return e; })()`;
 }
 
