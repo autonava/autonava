@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { AutoNavaBrowser, WorkflowExecutor } from '../dist/src/index.js';
+import { AutoNavaBrowser, WorkflowExecutor, validateWorkflow } from '../dist/src/index.js';
+assert.throws(() => validateWorkflow({
+  format: 'autonava-workflow', version: '1.0',
+  steps: [{ index: 1, action: 'submit', url: 'about:blank', timestamp: new Date().toISOString() }]
+}), /submit action requires a form or submit-control locator/);
+
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
   await browser.open('about:blank');
