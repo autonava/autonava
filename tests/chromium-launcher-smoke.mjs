@@ -133,8 +133,10 @@ setInterval(() => {}, 1000);
     const noPortBrowser = join(fixtureDir, 'fake-chromium-no-port');
     await writeFile(
       noPortBrowser,
-      `#!/usr/bin/env node
+      `#!/bin/sh
+exec node -e '
 setInterval(() => {}, 1000);
+' "$@"
 `,
       'utf8'
     );
