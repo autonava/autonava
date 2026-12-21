@@ -178,4 +178,39 @@ for (let cycle = 0; cycle < 3; cycle += 1) {
   await cycleBrowser.close();
 }
 
+// A tab switch during execution-context creation must not overwrite the
+// newly active page with frame/context IDs captured from the old session.
+const contextRaceBrowser = new AutoNavaBrowser();
+let releaseStaleWorld;
+let notifyStaleWorldStarted;
+const staleWorldStarted = new Promise(resolve => { notifyStaleWorldStarted = resolve; });
+const contextRaceCdp = {
+  async send(method, params, sessionId) {
+    if (method === 'Page.getFrameTree') {
+      assert.equal(sessionId, 'old-session');
+      return { frameTree: { frame: { id: 'old-frame', loaderId: 'old-loader' } } };
+    }
+    if (method === 'Page.createIsolatedWorld') {
+      assert.equal(sessionId, 'old-session', 'both initialization commands must stay on the captured session');
+      assert.equal(params.frameId, 'old-frame');
+      notifyStaleWorldStarted();
+      return new Promise(resolve => { releaseStaleWorld = resolve; });
+    }
+    throw new Error(`Unexpected CDP command: ${method}`);
+  }
+};
+Object.defineProperty(contextRaceBrowser, 'cdp', { value: contextRaceCdp });
+contextRaceBrowser.sessionId = 'old-session';
+contextRaceBrowser.mainFrameId = 'existing-frame';
+contextRaceBrowser.mainFrameLoaderId = 'existing-loader';
+contextRaceBrowser.contextId = 7;
+const staleRefresh = contextRaceBrowser.refreshExecutionContext('old-session');
+await staleWorldStarted;
+contextRaceBrowser.sessionId = 'new-session';
+releaseStaleWorld({ executionContextId: 99 });
+await assert.rejects(staleRefresh, /active browser page changed/i);
+assert.equal(contextRaceBrowser.mainFrameId, 'existing-frame');
+assert.equal(contextRaceBrowser.mainFrameLoaderId, 'existing-loader');
+assert.equal(contextRaceBrowser.contextId, 7);
+
 console.log('AutoNava browser lifecycle regression tests: PASS');
