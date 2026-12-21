@@ -65,6 +65,14 @@ try {
   assert.equal(await browser.url(), destination);
   assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
 
+  // DOMContentLoaded must resolve independently of the later load event.
+  await browser.setContent(`<!doctype html><html><body><a id="navigate-domcontentloaded" href="${destination}/domcontentloaded">Navigate at DOMContentLoaded</a></body></html>`);
+  const domContentLoadedNavigation = browser.waitForNavigation({ waitUntil: 'domcontentloaded', timeoutMs: 5000 });
+  await browser.click({ type: 'id', value: 'navigate-domcontentloaded' });
+  await domContentLoadedNavigation;
+  assert.equal(await browser.url(), `${destination}/domcontentloaded`);
+  assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
+
   // Closing a non-active tab must not disturb the active page/session.
   await browser.closePage(secondPageId);
   assert.equal(browser.activePageId(), firstPageId);

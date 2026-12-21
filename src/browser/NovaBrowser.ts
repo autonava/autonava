@@ -420,10 +420,11 @@ export class NovaBrowser {
         }
       };
 
-      const maybeFinishLoad = (): void => {
-        if (waitUntil === 'load' && candidateLoaderId && loadEventReady) {
+      const maybeFinishNavigation = (): void => {
+        if (!candidateLoaderId) return;
+        if (waitUntil === 'domcontentloaded' && lifecycleReady) {
           void finishAfterDocumentReady(candidateLoaderId);
-        } else if (waitUntil === 'load' && candidateLoaderId && lifecycleReady) {
+        } else if (waitUntil === 'load' && (loadEventReady || lifecycleReady)) {
           void finishAfterDocumentReady(candidateLoaderId);
         }
       };
@@ -436,7 +437,7 @@ export class NovaBrowser {
 
         candidateLoaderId = frame.loaderId;
         if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
-        else maybeFinishLoad();
+        else maybeFinishNavigation();
       });
 
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
@@ -460,7 +461,7 @@ export class NovaBrowser {
         if (waitUntil === 'commit') void finishAfterDocumentReady(params.loaderId);
         else {
           lifecycleReady = true;
-          maybeFinishLoad();
+          maybeFinishNavigation();
         }
       });
 
@@ -473,7 +474,7 @@ export class NovaBrowser {
           if (eventSessionId !== sessionId || this.sessionId !== sessionId) return;
           if (!candidateLoaderId) return;
           loadEventReady = true;
-          maybeFinishLoad();
+          maybeFinishNavigation();
         });
       }
 
