@@ -469,6 +469,7 @@ export class NovaBrowser {
     let pollTimer: NodeJS.Timeout | undefined;
     let offWithinDocument = () => {};
     let offDetached = () => {};
+    let offDisconnected = () => {};
 
     await new Promise<void>((resolve, reject) => {
       const cleanup = (): void => {
