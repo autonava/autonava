@@ -85,15 +85,21 @@ if (process.platform !== 'win32') {
   await writeFile(
     fakeBrowser,
     `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    --user-data-dir=*) AUTONAVA_TEST_PROFILE="${arg#--user-data-dir=}" ;;
+  esac
+done
+export AUTONAVA_TEST_PROFILE
 exec node -e '
 const fs = require("node:fs");
 const path = require("node:path");
-const profileArg = process.argv.find(arg => arg.startsWith("--user-data-dir="));
-if (${writeActivePort ? 'true' : 'false'} && profileArg) {
-  fs.writeFileSync(path.join(profileArg.slice("--user-data-dir=".length), "DevToolsActivePort"), "9222\\n/devtools/browser/fake");
+const profile = process.env.AUTONAVA_TEST_PROFILE;
+if (${writeActivePort ? 'true' : 'false'} && profile) {
+  fs.writeFileSync(path.join(profile, "DevToolsActivePort"), "9222\\n/devtools/browser/fake");
 }
 setInterval(() => {}, 1000);
-' "$@"
+'
 `,
     'utf8'
   );
@@ -136,7 +142,7 @@ setInterval(() => {}, 1000);
       `#!/bin/sh
 exec node -e '
 setInterval(() => {}, 1000);
-' "$@"
+'
 `,
       'utf8'
     );
