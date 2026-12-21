@@ -89,6 +89,9 @@ jobs:
       - name: Run locator review agent tests
         run: node tests/locator-review-smoke.mjs
 
+      - name: Run locator self-healing engine tests
+        run: node tests/locator-self-healing-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 

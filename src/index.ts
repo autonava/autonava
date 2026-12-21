@@ -14,4 +14,6 @@ export { generateHtmlReport } from './reporting/HtmlReport.js';
 export type { NovaWorkflow } from './executor/Workflow.js';
 export type { ReplayOptions, ReplayResult, StepResult } from './executor/WorkflowExecutor.js';
 export { LocatorReviewEngine } from './dom/LocatorReviewEngine.js';
+export { LocatorSelfHealingEngine } from './dom/LocatorSelfHealingEngine.js';
+export type { LocatorFingerprint, LocatorHealingSnapshot, LocatorHealingAttempt, LocatorHealingOptions, LocatorHealingResult } from './dom/LocatorSelfHealingEngine.js';
 export type { LocatorReviewReport, LocatorReviewItem, LocatorReviewFinding, LocatorSuggestion, LocatorReviewSeverity } from './dom/LocatorReviewEngine.js';
