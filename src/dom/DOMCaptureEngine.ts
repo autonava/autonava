@@ -58,7 +58,7 @@ const CAPTURE_FUNCTION = String.raw`(options, locator) => {
     if (!text.includes('\"')) return '\"' + text + '\"';
     return "concat('" + text.split("'").join("',\"'\",'") + "')";
   };
-  const dynamicIdentifier = value => /(?:^|[-_])[0-9a-f]{8,}(?:$|[-_])|(?:^|[-_])\\d{4,}(?:$|[-_])/i.test(String(value));
+  const dynamicIdentifier = value => /(?:^|[-_])[0-9a-f]{8,}(?:$|[-_])|(?:^|[-_])\d{4,}(?:$|[-_])/i.test(String(value));
   const xpathFor = el => {
     if (el.id && !dynamicIdentifier(el.id)) return '//*[@id=' + xpathLiteral(el.id) + ']';
     const parts=[]; let node=el;
