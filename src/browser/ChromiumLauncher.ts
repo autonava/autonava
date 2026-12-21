@@ -67,7 +67,16 @@ export class ChromiumLauncher {
   browserWebSocketUrl?: string;
 
   async launch(options: ChromiumLaunchOptions = {}): Promise<void> {
+    if (this.process && this.process.exitCode === null && this.process.signalCode === null) {
+      throw new Error('Chromium is already running for this launcher');
+    }
+    const timeoutMs = options.startupTimeoutMs ?? 20000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('Chromium startupTimeoutMs must be a positive finite number');
+    }
+
     const executable = resolveChromiumExecutable(options);
+    this.browserWebSocketUrl = undefined;
     this.userDataDir = await mkdtemp(join(tmpdir(), 'autonava-chromium-'));
 
     const noSandbox = options.noSandbox ??
@@ -90,7 +99,13 @@ export class ChromiumLauncher {
       'about:blank'
     ];
 
-    const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let child: ChildProcess;
+    try {
+      child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (error) {
+      await this.close();
+      throw new Error(`Could not start Chromium (${executable}): ${error instanceof Error ? error.message : String(error)}`);
+    }
     this.process = child;
 
     let spawnError: Error | undefined;
@@ -109,7 +124,6 @@ export class ChromiumLauncher {
     });
 
     const activePortFile = join(this.userDataDir, 'DevToolsActivePort');
-    const timeoutMs = options.startupTimeoutMs ?? 20000;
     const deadline = Date.now() + timeoutMs;
     let lastError: unknown;
 
@@ -146,19 +160,26 @@ export class ChromiumLauncher {
   }
 
   async close(): Promise<void> {
-    if (this.process && this.process.exitCode === null && this.process.signalCode === null) {
-      this.process.kill('SIGTERM');
-      await Promise.race([
-        new Promise<void>(resolve => this.process?.once('exit', () => resolve())),
-        delay(3000)
-      ]);
-      if (this.process.exitCode === null && this.process.signalCode === null) {
-        this.process.kill('SIGKILL');
+    const child = this.process;
+    try {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        // Register before sending the signal so a fast exit cannot be missed.
+        const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+        child.kill('SIGTERM');
+        await Promise.race([exited, delay(3000)]);
+        if (child.exitCode === null && child.signalCode === null) {
+          const killed = new Promise<void>(resolve => child.once('exit', () => resolve()));
+          child.kill('SIGKILL');
+          await Promise.race([killed, delay(1000)]);
+        }
       }
-    }
-    if (this.userDataDir) {
-      await rm(this.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } finally {
+      if (this.userDataDir) {
+        await rm(this.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      }
       this.userDataDir = undefined;
+      this.browserWebSocketUrl = undefined;
+      this.process = undefined;
     }
   }
 }
