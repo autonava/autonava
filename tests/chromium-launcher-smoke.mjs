@@ -76,7 +76,6 @@ assert.throws(
 
 console.log('AutoNava Chromium executable resolution tests: PASS');
 
-
 // Exercise real child-process startup and cleanup with a tiny fake Chromium executable.
 if (process.platform !== 'win32') {
   const fixtureDir = await mkdtemp(join(tmpdir(), 'autonava-launcher-test-'));
@@ -87,7 +86,7 @@ if (process.platform !== 'win32') {
     `#!/bin/sh
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) AUTONAVA_TEST_PROFILE="${arg#--user-data-dir=}" ;;
+    --user-data-dir=*) AUTONAVA_TEST_PROFILE="\${arg#--user-data-dir=}" ;;
   esac
 done
 export AUTONAVA_TEST_PROFILE
