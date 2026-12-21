@@ -6,6 +6,9 @@ async function clearWithPlatform(platform) {
   const cdp = {
     async send(method, params = {}) {
       commands.push({ method, params });
+      if (method === 'Runtime.evaluate') {
+        return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } };
+      }
       return {};
     }
   };
