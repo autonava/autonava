@@ -388,6 +388,9 @@ export class NovaBrowser {
       }, 10000);
       timer.unref?.();
     });
+    // The navigation timeout can fire while Page.navigate is still pending.
+    // Attach a rejection handler now; the original promise remains awaitable below.
+    void navigationReady.catch(() => undefined);
 
     try {
       const result = await this.cdp.send<{ errorText?: string; frameId?: string; loaderId?: string; isDownload?: boolean }>(
