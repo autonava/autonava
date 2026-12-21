@@ -9,6 +9,8 @@ const root = process.cwd();
 const tempDir = mkdtempSync(join(tmpdir(), 'autonava-consumer-'));
 let tarballPath;
 
+writeFileSync(join(tempDir, 'package.json'), JSON.stringify({ name: 'autonava-consumer-check', private: true, type: 'module' }, null, 2));
+
 try {
   const packOutput = execFileSync('npm', ['pack', '--json'], {
     cwd: root,
