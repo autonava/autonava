@@ -80,25 +80,18 @@ console.log('AutoNava Chromium executable resolution tests: PASS');
 if (process.platform !== 'win32') {
   const fixtureDir = await mkdtemp(join(tmpdir(), 'autonava-launcher-test-'));
   const fakeBrowser = join(fixtureDir, 'fake-chromium');
-  const writeActivePort = true;
   await writeFile(
     fakeBrowser,
     `#!/bin/sh
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) AUTONAVA_TEST_PROFILE="\${arg#*=}" ;;
+    --user-data-dir=*) AUTONAVA_TEST_PROFILE="${arg#*=}" ;;
   esac
 done
-export AUTONAVA_TEST_PROFILE
-exec node -e '
-const fs = require("node:fs");
-const path = require("node:path");
-const profile = process.env.AUTONAVA_TEST_PROFILE;
-if (${writeActivePort ? 'true' : 'false'} && profile) {
-  fs.writeFileSync(path.join(profile, "DevToolsActivePort"), "9222\\n/devtools/browser/fake");
-}
-setInterval(() => {}, 1000);
-'
+if [ -n "$AUTONAVA_TEST_PROFILE" ]; then
+  printf '9222\\n/devtools/browser/fake\\n' > "$AUTONAVA_TEST_PROFILE/DevToolsActivePort"
+fi
+exec sleep 30
 `,
     'utf8'
   );
@@ -139,9 +132,7 @@ setInterval(() => {}, 1000);
     await writeFile(
       noPortBrowser,
       `#!/bin/sh
-exec node -e '
-setInterval(() => {}, 1000);
-'
+exec sleep 30
 `,
       'utf8'
     );
