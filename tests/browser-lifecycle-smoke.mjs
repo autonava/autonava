@@ -44,9 +44,19 @@ try {
   );
   await browser.wait(100);
 
+  const navigationEvents = [
+    'Page.frameStartedLoading',
+    'Page.frameNavigated',
+    'Page.lifecycleEvent',
+    'Page.loadEventFired',
+    'Page.navigatedWithinDocument'
+  ].map(eventName => browser.cdp.on(eventName, (params, sessionId) => {
+    console.log('[navigation-debug]', eventName, sessionId ?? '<no-session>', JSON.stringify(params));
+  }));
   const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'navigate' });
   await navigation;
+  for (const remove of navigationEvents) remove();
   assert.equal((await navigationLocatorOutcome).status, 'rejected', 'navigation must settle locator work using the destroyed document context');
   assert.equal(await browser.url(), destination);
   assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
