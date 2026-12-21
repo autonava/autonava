@@ -37,9 +37,17 @@ try {
   const destinationHtml = '<!doctype html><html><head><title>Lifecycle Navigation</title></head><body><h1 id="after-navigation">Navigation complete</h1></body></html>';
   const destination = `data:text/html,${encodeURIComponent(destinationHtml)}`;
   await browser.setContent(`<!doctype html><html><body><a id="navigate" href="${destination}">Navigate</a></body></html>`);
+  const navigationLocator = browser.waitForVisible({ type: 'id', value: 'only-after-navigation' }, 5000);
+  const navigationLocatorOutcome = navigationLocator.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await browser.wait(100);
+
   const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'navigate' });
   await navigation;
+  assert.equal((await navigationLocatorOutcome).status, 'rejected', 'navigation must settle locator work using the destroyed document context');
   assert.equal(await browser.url(), destination);
   assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
 
