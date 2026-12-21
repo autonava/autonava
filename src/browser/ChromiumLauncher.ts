@@ -141,7 +141,7 @@ export class ChromiumLauncher {
 
       try {
         const contents = await readFile(activePortFile, 'utf8');
-        const [port, browserPath] = contents.trim().split(/\\r?\\n/);
+        const [port, browserPath] = contents.trim().split(/\r?\n/);
         if (port && browserPath) {
           this.browserWebSocketUrl = `ws://127.0.0.1:${port}${browserPath}`;
           return;
