@@ -85,7 +85,7 @@ if (process.platform !== 'win32') {
     `#!/bin/sh
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) AUTONAVA_TEST_PROFILE="${arg#*=}" ;;
+    --user-data-dir=*) AUTONAVA_TEST_PROFILE="\${arg#*=}" ;;
   esac
 done
 if [ -n "$AUTONAVA_TEST_PROFILE" ]; then
