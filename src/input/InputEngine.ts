@@ -2,19 +2,45 @@ import type { CdpClient } from '../cdp/CdpClient.js';
 import type { Locator, LocatorEngine } from '../dom/LocatorEngine.js';
 
 function deepResolveExpression(locator: Locator): string {
-  return `(() => { const l=${JSON.stringify(locator)}; let e;\n    if(l.type==='deep-css'||l.type==='deep-text'){\n      const roots=[document], seen=new Set(), found=[];\n      while(roots.length){const root=roots.shift();if(!root||seen.has(root))continue;seen.add(root);\n        try{if(l.type==='deep-css')found.push(...Array.from(root.querySelectorAll(l.value)));\n        else found.push(...Array.from(root.querySelectorAll('*')).filter(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value)));}catch{}\n        for(const host of Array.from(root.querySelectorAll('*')))if(host.shadowRoot)roots.push(host.shadowRoot);\n      }\n      if(found.length!==1)throw new Error('Deep locator expected one match, found '+found.length);e=found[0];\n    } else if(l.type==='css') e=document.querySelector(l.value);\n    else if(l.type==='id') e=document.getElementById(l.value);\n    else if(l.type==='name') e=document.getElementsByName(l.value)[0];\n    else if(l.type==='testid') e=Array.from(document.querySelectorAll('[data-testid]')).find(x=>x.getAttribute('data-testid')===l.value);\n    else if(l.type==='aria-label'||l.type==='placeholder') e=Array.from(document.querySelectorAll('['+l.type+']')).find(x=>x.getAttribute(l.type)===l.value);\n    else if(l.type==='class') e=document.getElementsByClassName(l.value)[0];\n    else if(l.type==='text') e=Array.from(document.querySelectorAll('body *')).find(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value));\n    else if(l.type==='attribute') e=Array.from(document.querySelectorAll('*')).find(x=>x.hasAttribute(l.name)&&x.getAttribute(l.name)===l.value);
-    else if(l.type==='role') {
-      const roleOf=x=>{const r=x.getAttribute('role');if(r)return r.trim().split(/\\s+/)[0].toLowerCase();const t=x.tagName.toLowerCase();
-        if(t==='button'||(t==='input'&&['button','submit','reset','image'].includes(x.type)))return 'button';
-        if(t==='a'&&x.hasAttribute('href'))return 'link';if(t==='textarea')return 'textbox';if(t==='select')return x.multiple?'listbox':'combobox';
-        if(t==='option')return 'option';if(t==='input'){if(['text','email','password','tel','url','number'].includes(x.type))return 'textbox';if(x.type==='search')return 'searchbox';if(x.type==='checkbox')return 'checkbox';if(x.type==='radio')return 'radio';}
-        if(/^h[1-6]$/.test(t))return 'heading';if(t==='img')return 'img';if(t==='nav')return 'navigation';if(t==='main')return 'main';if(t==='ul'||t==='ol')return 'list';if(t==='li')return 'listitem';return null;};
-      const nameOf=x=>{const a=x.getAttribute('aria-label');if(a)return a.trim();const lb=x.getAttribute('aria-labelledby');if(lb){const s=lb.split(/\\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ').replace(/\\s+/g,' ').trim();if(s)return s;}
-        if(x.labels&&x.labels.length)return Array.from(x.labels).map(y=>y.innerText||y.textContent||'').join(' ').replace(/\\s+/g,' ').trim();
-        if(x.tagName.toLowerCase()==='img')return x.getAttribute('alt')||'';if(x.tagName.toLowerCase()==='input'&&['button','submit','reset'].includes(x.type))return x.value||'';
-        return (x.innerText||x.textContent||x.getAttribute('title')||'').replace(/\\s+/g,' ').trim();};
-      e=Array.from(document.querySelectorAll('body *')).find(x=>roleOf(x)===String(l.role).toLowerCase()&&(l.name===undefined||(l.exact===false?nameOf(x).toLowerCase().includes(l.name.toLowerCase()):nameOf(x)===l.name)));
-    }\n    else e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;\n    if(!e)throw new Error('Element not found'); return e; })()`;}
+  return `(() => { const l=${JSON.stringify(locator)}; let e;\\n
+    if(l.type==='deep-css'||l.type==='deep-text'){\\n
+      const roots=[document], seen=new Set(), found=[];\\n
+      while(roots.length){const root=roots.shift();if(!root||seen.has(root))continue;seen.add(root);\\n
+        try{if(l.type==='deep-css')found.push(...Array.from(root.querySelectorAll(l.value)));\\n
+        else found.push(...Array.from(root.querySelectorAll('*')).filter(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value)));}catch{}\\n
+        for(const host of Array.from(root.querySelectorAll('*')))if(host.shadowRoot)roots.push(host.shadowRoot);\\n
+      }\\n
+      if(found.length!==1)throw new Error('Deep locator expected one match, found '+found.length);e=found[0];\\n
+    } else if(l.type==='css') e=document.querySelector(l.value);\\n
+    else if(l.type==='id') e=document.getElementById(l.value);\\n
+    else if(l.type==='name') e=document.getElementsByName(l.value)[0];\\n
+    else if(l.type==='testid') e=Array.from(document.querySelectorAll('[data-testid],[data-test],[data-qa]')).find(x=>x.getAttribute('data-testid')===l.value||x.getAttribute('data-test')===l.value||x.getAttribute('data-qa')===l.value);\\n
+    else if(l.type==='aria-label'||l.type==='placeholder') e=Array.from(document.querySelectorAll('['+l.type+']')).find(x=>x.getAttribute(l.type)===l.value);\\n
+    else if(l.type==='class') e=document.getElementsByClassName(l.value)[0];\\n
+    else if(l.type==='text') e=Array.from(document.querySelectorAll('body *')).find(x=>x.children.length===0&&(x.textContent||'').trim().includes(l.value));\\n
+    else if(l.type==='attribute') e=Array.from(document.querySelectorAll('*')).find(x=>x.hasAttribute(l.name)&&x.getAttribute(l.name)===l.value);\\n
+    else if(l.type==='role') {\\n
+      const roleOf=x=>{const r=x.getAttribute('role');if(r)return r.trim().split(/\\\\s+/)[0].toLowerCase();const t=x.tagName.toLowerCase();\\n
+        if(t==='button'||(t==='input'&&['button','submit','reset','image'].includes(x.type)))return 'button';\\n
+        if(t==='a'&&x.hasAttribute('href'))return 'link';if(t==='textarea')return 'textbox';if(t==='select')return x.multiple?'listbox':'combobox';\\n
+        if(t==='option')return 'option';if(t==='input'){if(['text','email','password','tel','url','number'].includes(x.type))return 'textbox';if(x.type==='search')return 'searchbox';if(x.type==='checkbox')return 'checkbox';if(x.type==='radio')return 'radio';}\\n
+        if(/^h[1-6]$/.test(t))return 'heading';if(t==='img')return 'img';if(t==='nav')return 'navigation';if(t==='main')return 'main';if(t==='ul'||t==='ol')return 'list';if(t==='li')return 'listitem';return null;};\\n
+      const nameOf=x=>{const a=x.getAttribute('aria-label');if(a)return a.trim();const lb=x.getAttribute('aria-labelledby');if(lb){const s=lb.split(/\\\\s+/).map(id=>document.getElementById(id)?.textContent||'').join(' ').replace(/\\\\s+/g,' ').trim();if(s)return s;}\\n
+        if(x.labels&&x.labels.length)return Array.from(x.labels).map(y=>y.innerText||y.textContent||'').join(' ').replace(/\\\\s+/g,' ').trim();\\n
+        if(x.tagName.toLowerCase()==='img')return x.getAttribute('alt')||'';if(x.tagName.toLowerCase()==='input'&&['button','submit','reset'].includes(x.type))return x.value||'';\\n
+        return (x.innerText||x.textContent||x.getAttribute('title')||'').replace(/\\\\s+/g,' ').trim();};\\n
+      e=Array.from(document.querySelectorAll('body *')).find(x=>roleOf(x)===String(l.role).toLowerCase()&&(l.name===undefined||(l.exact===false?nameOf(x).toLowerCase().includes(l.name.toLowerCase()):nameOf(x)===l.name)));\\n
+    }\\n
+    else e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;\\n
+    if(!e)throw new Error('Element not found'); return e; })()`;
+}
+
+interface ActionabilityResult {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export class InputEngine {
   constructor(
@@ -32,24 +58,72 @@ export class InputEngine {
     return matches[0]!;
   }
 
+  /**
+   * Validate the live DOM node immediately before an interaction. A unique
+   * locator is not sufficient: hidden, disabled, read-only or obscured targets
+   * must fail rather than produce a misleading successful action.
+   */
+  private async assertActionable(locator: Locator, action: 'click' | 'type' | 'clear'): Promise<ActionabilityResult> {
+    const expression = `(() => {
+      const e = ${deepResolveExpression(locator)};
+      if (!e.isConnected) throw new Error('Element is detached from the document');
+      const style = getComputedStyle(e);
+      const rect = e.getBoundingClientRect();
+      const visible = style.display !== 'none' && style.visibility !== 'hidden' &&
+        Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0;
+      if (!visible) throw new Error('Element is not visible');
+      const disabled = ('disabled' in e && e.disabled) || e.getAttribute('aria-disabled') === 'true';
+      if (disabled) throw new Error('Element is disabled');
+      if (style.pointerEvents === 'none' && ${JSON.stringify(action)} === 'click') {
+        throw new Error('Element cannot receive pointer events');
+      }
+      if (${JSON.stringify(action)} === 'click') {
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        const root = e.getRootNode();
+        const top = (root && typeof root.elementFromPoint === 'function' ? root : document).elementFromPoint(x, y);
+        if (top && top !== e && !e.contains(top)) throw new Error('Element is obscured by another element');
+      }
+      if (${JSON.stringify(action)} !== 'click') {
+        const tag = e.tagName.toLowerCase();
+        const editable = e.isContentEditable || ['input', 'textarea'].includes(tag);
+        if (!editable) throw new Error('Target is not an editable input or contenteditable element');
+        if (e.readOnly) throw new Error('Element is read-only');
+      }
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    })()`;
+    const result = await this.cdp.send<any>('Runtime.evaluate', {
+      expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
+    }, this.sessionId);
+    if (result.exceptionDetails) {
+      const message = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Element actionability check failed';
+      throw new Error(message);
+    }
+    return result.result.value as ActionabilityResult;
+  }
+
   async click(locator: Locator): Promise<void> {
     await this.first(locator);
     await this.cdp.send('Runtime.evaluate', { expression: `(${deepResolveExpression(locator)}).scrollIntoView({block:'center',inline:'center'})` }, this.sessionId);
-    const current = await this.first(locator);
-    const cx = current.rect!.x + current.rect!.width / 2;
-    const cy = current.rect!.y + current.rect!.height / 2;
+    await this.first(locator);
+    const current = await this.assertActionable(locator, 'click');
+    const cx = current.x + current.width / 2;
+    const cy = current.y + current.height / 2;
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy }, this.sessionId);
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', clickCount: 1 }, this.sessionId);
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', clickCount: 1 }, this.sessionId);
   }
 
   async type(locator: Locator, value: string): Promise<void> {
-    await this.first(locator); await this.focus(locator);
+    await this.first(locator);
+    await this.assertActionable(locator, 'type');
+    await this.focus(locator);
     await this.cdp.send('Input.insertText', { text: value }, this.sessionId);
   }
 
   async clear(locator: Locator): Promise<void> {
-    await this.first(locator); await this.focus(locator);
+    await this.first(locator);
+    await this.assertActionable(locator, 'clear');
+    await this.focus(locator);
     const isMac = this.platform === 'darwin';
     const modifierKey = isMac ? 'Meta' : 'Control';
     const modifierCode = isMac ? 'MetaLeft' : 'ControlLeft';
