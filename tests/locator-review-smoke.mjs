@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { AutoNavaBrowser } from '../dist/src/index.js';
+import { LocatorReviewEngine } from '../dist/src/dom/LocatorReviewEngine.js';
 
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
@@ -48,6 +49,20 @@ try {
 
   await browser.setContent('<!doctype html><html><body></body></html>');
   const emptyReport = await browser.reviewLocators();
+  const noCandidateReport = new LocatorReviewEngine().review([{
+    tagName: 'div',
+    className: '',
+    text: 'No locator candidate',
+    attributes: {},
+    properties: { disabled: false, readOnly: false, visible: true, enabled: true },
+    accessible: {},
+    rect: { x: 0, y: 0, width: 0, height: 0 },
+    children: [],
+    locatorCandidates: [],
+    shadowRoot: 'none',
+    sensitive: false
+  }]);
+  assert.equal(noCandidateReport.items[0]?.findings[0]?.code, 'NO_UNIQUE_LOCATOR');
   assert.equal(emptyReport.reviewedElements, 0);
   assert.equal(emptyReport.elementsWithRecommendations, 0);
   assert.equal(emptyReport.issueCount, 0);
