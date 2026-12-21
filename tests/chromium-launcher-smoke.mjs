@@ -81,7 +81,7 @@ console.log('AutoNava Chromium executable resolution tests: PASS');
 if (process.platform !== 'win32') {
   const fixtureDir = await mkdtemp(join(tmpdir(), 'autonava-launcher-test-'));
   const fakeBrowser = join(fixtureDir, 'fake-chromium');
-  const writeActivePort = process.argv.includes('--fake-write-port');
+  const writeActivePort = true;
   await writeFile(
     fakeBrowser,
     `#!/usr/bin/env node
@@ -128,9 +128,19 @@ setInterval(() => {}, 1000);
     assert.equal(missingBinaryLauncher.userDataDir, undefined);
     assert.equal(missingBinaryLauncher.process, undefined);
 
+    const noPortBrowser = join(fixtureDir, 'fake-chromium-no-port');
+    await writeFile(
+      noPortBrowser,
+      `#!/usr/bin/env node
+setInterval(() => {}, 1000);
+`,
+      'utf8'
+    );
+    await chmod(noPortBrowser, 0o755);
+
     const timeoutLauncher = new ChromiumLauncher();
     await assert.rejects(
-      () => timeoutLauncher.launch({ executablePath: fakeBrowser, startupTimeoutMs: 350 }),
+      () => timeoutLauncher.launch({ executablePath: noPortBrowser, startupTimeoutMs: 350 }),
       /Timed out waiting for Chromium/
     );
     assert.equal(timeoutLauncher.userDataDir, undefined);
