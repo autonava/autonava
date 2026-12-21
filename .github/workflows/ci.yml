@@ -57,6 +57,9 @@ jobs:
       - name: Run workflow replay tests
         run: node tests/replay-smoke.mjs
 
+      - name: Run navigation wait tests
+        run: node tests/wait-for-navigation-smoke.mjs
+
       - name: Run navigation event correlation tests
         run: node tests/open-navigation-smoke.mjs
 
