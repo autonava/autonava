@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ const missingLocator = { type: 'id', value: 'lifecycle-ready' };
 // A locator wait belongs to the CDP session on which it started. Switching
 // tabs detaches that session, so the wait must reject instead of accidentally
 // resolving against a different tab that happens to contain the same locator.
+let navigationServer;
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
   const firstPageId = browser.activePageId();
@@ -34,8 +36,20 @@ try {
 
   // Exercise waitForNavigation independently of open(): the waiter is armed
   // before a real link click triggers a top-level document navigation.
-  const destinationHtml = '<!doctype html><html><head><title>Lifecycle Navigation</title></head><body><h1 id="after-navigation">Navigation complete</h1></body></html>';
-  const destination = `data:text/html,${encodeURIComponent(destinationHtml)}`;
+  // Chromium blocks top-level data: URL navigations. Use a local HTTP
+  // destination so this test exercises a real browser document navigation.
+  navigationServer = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><html><head><title>Lifecycle Navigation</title></head><body><h1 id="after-navigation">Navigation complete</h1></body></html>');
+  });
+  navigationServer.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    navigationServer.once('listening', resolve);
+    navigationServer.once('error', reject);
+  });
+  const address = navigationServer.address();
+  assert.ok(address && typeof address === 'object');
+  const destination = `http://127.0.0.1:${address.port}/destination`;
   await browser.setContent(`<!doctype html><html><body><a id="navigate" href="${destination}">Navigate</a></body></html>`);
   const navigationLocator = browser.waitForVisible({ type: 'id', value: 'only-after-navigation' }, 5000);
   const navigationLocatorOutcome = navigationLocator.then(
@@ -44,19 +58,9 @@ try {
   );
   await browser.wait(100);
 
-  const navigationEvents = [
-    'Page.frameStartedLoading',
-    'Page.frameNavigated',
-    'Page.lifecycleEvent',
-    'Page.loadEventFired',
-    'Page.navigatedWithinDocument'
-  ].map(eventName => browser.cdp.on(eventName, (params, sessionId) => {
-    console.log('[navigation-debug]', eventName, sessionId ?? '<no-session>', JSON.stringify(params));
-  }));
   const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'navigate' });
   await navigation;
-  for (const remove of navigationEvents) remove();
   assert.equal((await navigationLocatorOutcome).status, 'rejected', 'navigation must settle locator work using the destroyed document context');
   assert.equal(await browser.url(), destination);
   assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
@@ -81,6 +85,9 @@ try {
   assert.equal(await browser.url(), destination);
 } finally {
   await browser.close();
+  if (typeof navigationServer !== 'undefined' && navigationServer.listening) {
+    await new Promise(resolve => navigationServer.close(resolve));
+  }
 }
 
 // close() must be idempotent.
