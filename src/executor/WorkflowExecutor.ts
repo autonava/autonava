@@ -118,7 +118,6 @@ export class WorkflowExecutor {
       if (step.url && step.url !== 'about:blank' && step.url !== await this.browser.url()) await this.browser.open(step.url);
       return;
     }
-    if (step.action === 'submit') return;
     if (step.sensitive) throw new Error('Sensitive recorded input was redacted and cannot be replayed. Supply it through a secure variable mechanism in a future AutoNava release.');
     const locator = toLocator(step);
     if (!locator) throw new Error('Recorded step has no locator');
@@ -128,6 +127,7 @@ export class WorkflowExecutor {
     if (matches.length !== 1) throw new Error(`Locator must resolve uniquely; found ${matches.length}: ${JSON.stringify(locator)}`);
     switch (step.action) {
       case 'click': await this.browser.click(locator); break;
+      case 'submit': await this.browser.submit(locator); break;
       case 'fill':
         if (typeof step.value !== 'string') throw new Error('Fill step is missing its text value');
         await this.browser.clear(locator); await this.browser.type(locator, step.value); break;
