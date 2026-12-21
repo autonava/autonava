@@ -349,6 +349,7 @@ export class NovaBrowser {
     if (!sessionId || !frameId) throw new Error('No active page is available for navigation');
 
     let expectedLoaderId: string | undefined;
+    let navigationResponseReceived = false;
     const observedLoaders = new Set<string>();
     const observedSameDocumentUrls = new Set<string>();
     let settled = false;
@@ -380,7 +381,7 @@ export class NovaBrowser {
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
         if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
         if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
-        if (!expectedLoaderId && params.url === url) finish();
+        if (navigationResponseReceived && !expectedLoaderId && params.url === url) finish();
       });
       timer = setTimeout(() => {
         finish(new Error(`Timed out waiting for navigation to complete: ${url}`));
@@ -399,6 +400,7 @@ export class NovaBrowser {
       if (result.isDownload) throw new Error('Navigation resulted in a download instead of a document load');
 
       expectedLoaderId = result.loaderId;
+      navigationResponseReceived = true;
       if (expectedLoaderId && observedLoaders.has(expectedLoaderId)) complete();
       else if (!expectedLoaderId && observedSameDocumentUrls.has(url)) complete();
 
