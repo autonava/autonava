@@ -26,7 +26,7 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Launch and control a local Chromium process.
 - Navigate pages and communicate with Chromium through a native CDP client.
 - Find elements by CSS, XPath, ID, name, class, text, test ID, ARIA label, placeholder and attributes.
-- Click, type, clear, press keys, scroll and select options.
+- Click, type, clear, press keys, scroll, select options and submit HTML forms.
 - Capture DOM metadata and candidate locators.
 - Record selected user interactions to JSON and replay supported workflow actions.
 - Generate HTML execution reports.
@@ -142,8 +142,9 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 Every push to `main` and pull request targeting `main` runs:
 - TypeScript compilation.
 - Chromium recorder smoke tests.
-- JSON workflow replay smoke tests.
-- DOM capture and wait-condition smoke tests.
+- JSON workflow replay and native form-submit smoke tests.
+- Navigation-event correlation and cross-platform keyboard modifier tests.
+- DOM capture and wait-condition smoke tests, tab management and popup lifecycle regressions.
 
 See [GitHub Actions](https://github.com/autonava/autonava/actions).
 
