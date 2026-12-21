@@ -37,7 +37,7 @@ try {
   await browser.clear({ type: 'id', value: 'editable' });
   assert.equal(await browser.evaluate("document.querySelector('#editable').value"), '');
 
-  await browser.evaluate("document.querySelector('body').insertAdjacentHTML('beforeend', '<div id=\\"editable-content\\" contenteditable>content to clear</div>')");
+  await browser.evaluate(`document.querySelector('body').insertAdjacentHTML('beforeend', '<div id="editable-content" contenteditable>content to clear</div>')`);
   await browser.clear({ type: 'id', value: 'editable-content' });
   assert.equal(await browser.evaluate("document.querySelector('#editable-content').textContent"), '');
 
