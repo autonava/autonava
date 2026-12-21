@@ -4,6 +4,7 @@ import { LocatorEngine, type Locator, type LocatorFallbackCandidate, type Locato
 import { InputEngine } from '../input/InputEngine.js';
 import { DOMCaptureEngine, type CaptureOptions, type ElementCapture } from '../dom/DOMCaptureEngine.js';
 import { LocatorReviewEngine, type LocatorReviewReport } from '../dom/LocatorReviewEngine.js';
+import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHealingResult, type LocatorHealingSnapshot } from '../dom/LocatorSelfHealingEngine.js';
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
@@ -831,6 +832,17 @@ export class NovaBrowser {
     return new LocatorReviewEngine().review(captures);
   }
   async inspectElement(locator: Locator): Promise<ElementCapture> { return this.domCapture.inspect(locator); }
+
+  /** Capture a portable element fingerprint and fallback locators for later recovery. */
+  async createHealingSnapshot(locator: Locator): Promise<LocatorHealingSnapshot> {
+    const capture = await this.domCapture.inspect(locator);
+    return new LocatorSelfHealingEngine().createSnapshot(locator, capture);
+  }
+
+  /** Resolve a saved locator snapshot. This method never performs an action. */
+  async resolveWithHealing(snapshot: LocatorHealingSnapshot, options: LocatorHealingOptions = {}): Promise<LocatorHealingResult> {
+    return new LocatorSelfHealingEngine().resolve(snapshot, this.locators, options);
+  }
   async getText(locator: Locator): Promise<string> {
     const matches = await this.locators.find(locator);
     if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}: ${JSON.stringify(locator)}`);
