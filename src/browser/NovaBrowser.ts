@@ -363,8 +363,12 @@ export class NovaBrowser {
       throw new Error('Navigation timeoutMs must be a positive finite number');
     }
 
+    // Bind the navigation wait to the page/session that was active when it
+    // was armed. A later tab switch must not redirect this waiter.
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const frameId = this.mainFrameId;
-    if (!frameId) throw new Error('Main frame is not initialized');
+    if (!sessionId || !targetId || !frameId) throw new Error('No active page is available for navigation');
 
     const startingLoaderId = this.mainFrameLoaderId;
     const expectedLifecycle = waitUntil === 'domcontentloaded' ? 'DOMContentLoaded' : 'load';
@@ -373,15 +377,21 @@ export class NovaBrowser {
       let settled = false;
       let completing = false;
       let candidateLoaderId: string | undefined;
+      let lifecycleReady = false;
+      let loadEventReady = false;
       let offFrameNavigated = () => {};
       let offWithinDocument = () => {};
       let offLifecycle = () => {};
+      let offLoadEvent = () => {};
+      let offDetached = () => {};
       let timer: NodeJS.Timeout | undefined;
 
       const cleanup = (): void => {
         offFrameNavigated();
         offWithinDocument();
         offLifecycle();
+        offLoadEvent();
+        offDetached();
         if (timer) clearTimeout(timer);
       };
 
@@ -398,6 +408,9 @@ export class NovaBrowser {
         completing = true;
         if (loaderId) this.mainFrameLoaderId = loaderId;
         try {
+          if (this.sessionId !== sessionId) {
+            throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
+          }
           await this.refreshExecutionContext();
           if (settled) return;
           this.initializeEngines();
@@ -407,29 +420,67 @@ export class NovaBrowser {
         }
       };
 
+      const maybeFinishLoad = (): void => {
+        if (waitUntil === 'load' && candidateLoaderId && loadEventReady) {
+          void finishAfterDocumentReady(candidateLoaderId);
+        } else if (waitUntil === 'load' && candidateLoaderId && lifecycleReady) {
+          void finishAfterDocumentReady(candidateLoaderId);
+        }
+      };
+
       offFrameNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId) return;
+        if (eventSessionId !== sessionId) return;
         const frame = params.frame as { id?: string; loaderId?: string } | undefined;
         if (frame?.id !== frameId || !frame.loaderId) return;
         if (startingLoaderId && frame.loaderId === startingLoaderId) return;
 
         candidateLoaderId = frame.loaderId;
         if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
+        else maybeFinishLoad();
       });
 
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
-        // Same-document navigations (hash changes / history.pushState) retain the
-        // current execution context, so no isolated world refresh is required.
+        if (eventSessionId !== sessionId || params.frameId !== frameId) return;
+        // Same-document navigations (hash changes / history.pushState) retain
+        // the current execution context, so no isolated world refresh is needed.
+        if (this.sessionId !== sessionId) {
+          finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+          return;
+        }
         finish();
       });
 
       offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        if (eventSessionId !== sessionId || params.frameId !== frameId) return;
         if (params.name !== expectedLifecycle || typeof params.loaderId !== 'string') return;
         if (startingLoaderId && params.loaderId === startingLoaderId) return;
         if (candidateLoaderId && params.loaderId !== candidateLoaderId) return;
-        void finishAfterDocumentReady(params.loaderId);
+
+        candidateLoaderId ??= params.loaderId;
+        if (waitUntil === 'commit') void finishAfterDocumentReady(params.loaderId);
+        else {
+          lifecycleReady = true;
+          maybeFinishLoad();
+        }
+      });
+
+      // Some Chromium navigations (notably data: URL navigations in headless
+      // runs) can omit Page.lifecycleEvent load notifications. This event has
+      // no loader ID, so accept it only after a new main-frame loader has been
+      // positively observed on the same originating CDP session.
+      if (waitUntil === 'load') {
+        offLoadEvent = this.cdp.on('Page.loadEventFired', (_params, eventSessionId) => {
+          if (eventSessionId !== sessionId || this.sessionId !== sessionId) return;
+          if (!candidateLoaderId) return;
+          loadEventReady = true;
+          maybeFinishLoad();
+        });
+      }
+
+      offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          finish(new Error(`Browser page ${targetId} was detached while waiting for navigation`));
+        }
       });
 
       timer = setTimeout(() => {
