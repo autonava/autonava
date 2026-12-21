@@ -8,8 +8,20 @@ try {
   const destination = `data:text/html,${encodeURIComponent(destinationHtml)}`;
   await browser.evaluate(`document.querySelector('#navigate').href = ${JSON.stringify(destination)};`);
 
+  console.log('[wait-nav-debug] before', {
+    sessionId: browser.sessionId, frameId: browser.mainFrameId,
+    loaderId: browser.mainFrameLoaderId,
+    tree: await browser.cdp.send('Page.getFrameTree', {}, browser.sessionId)
+  });
   const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'navigate' });
+  console.log('[wait-nav-debug] after-click', {
+    url: await browser.url(),
+    frameId: browser.mainFrameId,
+    loaderId: browser.mainFrameLoaderId,
+    tree: await browser.cdp.send('Page.getFrameTree', {}, browser.sessionId),
+    ready: await browser.cdp.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, browser.sessionId)
+  });
   await navigation;
 
   assert.equal(await browser.url(), destination);
