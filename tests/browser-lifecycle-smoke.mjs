@@ -100,7 +100,7 @@ for arg in "$@"; do
   esac
 done
 printf '%s' "$profile" > "${profileMarker}"
-printf '%s' "$" > "${pidMarker}"
+printf '%s' "$$" > "${pidMarker}"
 printf '1\n/devtools/browser/fake\n' > "$profile/DevToolsActivePort"
 exec sleep 30
 `,
