@@ -113,20 +113,30 @@ export class LocatorSelfHealingEngine {
     const attempts: LocatorHealingAttempt[] = [];
     const originalMatches = await engine.find(snapshot.originalLocator);
     if (originalMatches.length === 1) {
-      return {
-        healed: false,
-        originalFound: true,
+      const confidence = this.identityConfidence(snapshot.fingerprint, originalMatches[0]!);
+      if (confidence >= minConfidence) {
+        return {
+          healed: false,
+          originalFound: true,
+          locator: snapshot.originalLocator,
+          confidence,
+          attempts: [{ locator: snapshot.originalLocator, count: 1, status: 'unique', confidence }],
+          reason: 'The original locator still resolves to the saved element; no healing was needed.'
+        };
+      }
+      attempts.push({
         locator: snapshot.originalLocator,
-        confidence: 1,
-        attempts: [{ locator: snapshot.originalLocator, count: 1, status: 'unique', confidence: 1 }],
-        reason: 'The original locator still resolves uniquely; no healing was needed.'
-      };
+        count: 1,
+        status: 'identity-mismatch',
+        confidence
+      });
+    } else {
+      attempts.push({
+        locator: snapshot.originalLocator,
+        count: originalMatches.length,
+        status: originalMatches.length === 0 ? 'not-found' : 'ambiguous'
+      });
     }
-    attempts.push({
-      locator: snapshot.originalLocator,
-      count: originalMatches.length,
-      status: originalMatches.length === 0 ? 'not-found' : 'ambiguous'
-    });
 
     const seen = new Set<string>([JSON.stringify(snapshot.originalLocator)]);
     for (const locator of snapshot.candidates) {
