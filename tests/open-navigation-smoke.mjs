@@ -95,6 +95,7 @@ assert.equal(sameDocumentRefreshes, 1, 'normalized same-document navigation must
 // not overwrite it with a loader captured before execution-context refresh.
 const loaderBrowser = new AutoNavaBrowser();
 const loaderListeners = new Map();
+let frameTreeReads = 0;
 const loaderCdp = {
   on(eventName, callback) {
     const listeners = loaderListeners.get(eventName) ?? new Set();
@@ -104,7 +105,9 @@ const loaderCdp = {
   },
   async send(method) {
     if (method === 'Page.getFrameTree') {
-      return { frameTree: { frame: { id: 'main-frame', loaderId: 'latest-loader' } } };
+      frameTreeReads += 1;
+      const loaderId = frameTreeReads === 1 ? 'detected-loader' : 'latest-loader';
+      return { frameTree: { frame: { id: 'main-frame', loaderId } } };
     }
     if (method === 'Page.createIsolatedWorld') return { executionContextId: 77 };
     if (method === 'Runtime.evaluate') return { result: { value: 'complete' } };
@@ -116,10 +119,6 @@ loaderBrowser.sessionId = 'loader-session';
 loaderBrowser.targetId = 'loader-target';
 loaderBrowser.mainFrameId = 'main-frame';
 loaderBrowser.mainFrameLoaderId = 'old-loader';
-loaderBrowser.refreshExecutionContext = async (sessionId) => {
-  assert.equal(sessionId, 'loader-session');
-  loaderBrowser.mainFrameLoaderId = 'latest-loader';
-};
 loaderBrowser.initializeEngines = () => {};
 await loaderBrowser.waitForNavigation({ waitUntil: 'load', timeoutMs: 1000 });
 assert.equal(loaderBrowser.mainFrameLoaderId, 'latest-loader',
