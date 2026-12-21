@@ -154,7 +154,12 @@ export class LocatorReviewEngine {
       });
     }
 
-    const { dynamic: _dynamic, ...publicRecommendation } = recommended ?? {};
+    const publicRecommendation = recommended ? {
+      locator: recommended.locator,
+      strategy: recommended.strategy,
+      score: recommended.score,
+      reason: recommended.reason
+    } : undefined;
     return {
       element: {
         tagName: capture.tagName,
