@@ -104,7 +104,7 @@ if (process.platform !== 'win32') {
 profile=''
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) profile="${arg#*=}" ;;
+    --user-data-dir=*) profile="\${arg#*=}" ;;
   esac
 done
 printf '%s' "$profile" > "${profileMarker}"
