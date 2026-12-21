@@ -62,7 +62,7 @@ try {
   await browser.click({ type: 'id', value: 'navigate' });
   await navigation;
   assert.equal((await navigationLocatorOutcome).status, 'rejected', 'navigation must settle locator work using the destroyed document context');
-  assert.equal(await browser.url(), `${destination}/domcontentloaded`);
+  assert.equal(await browser.url(), destination);
   assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
 
   // DOMContentLoaded must resolve independently of the later load event.
@@ -90,7 +90,7 @@ try {
   await browser.closePage(thirdPageId);
   assert.equal((await activeTabOutcome).status, 'rejected');
   assert.equal(browser.activePageId(), firstPageId);
-  assert.equal(await browser.url(), destination);
+  assert.equal(await browser.url(), `${destination}/domcontentloaded`);
 } finally {
   await browser.close();
   if (typeof navigationServer !== 'undefined' && navigationServer.listening) {
