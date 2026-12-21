@@ -453,33 +453,97 @@ export class NovaBrowser {
 
   async wait(ms: number): Promise<void> { await delay(ms); }
   async waitFor(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => (await this.locators.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => (await engine.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
   }
   async waitForVisible(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
   }
   async waitForEnabled(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
   }
   async waitForText(locator: Locator, expected: string, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { try { return (await this.getText(locator)).includes(expected); } catch { return false; } }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const matches = await engine.find(locator); return matches.length === 1 && (matches[0]!.text ?? '').includes(expected); }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
   }
   async waitForUrl(expected: string | RegExp, timeoutMs = 10000): Promise<void> {
-    // Clone the expression and remove stateful flags. RegExp.test() advances
-    // lastIndex for global/sticky expressions, which makes polling inconsistent.
+    // Bind the wait to the session and execution context that were active when
+    // it started. A tab switch must never redirect a pending wait to another page.
+    const sessionId = this.sessionId;
+    const contextId = this.contextId;
     const matcher = typeof expected === 'string'
       ? undefined
       : new RegExp(expected.source, expected.flags.replace(/[gy]/g, ''));
 
-    await this.pollUntil(async () => {
-      const current = await this.url();
+    await this.pollUntilOnPage(async () => {
+      const result = await this.cdp.send<any>('Runtime.evaluate', {
+        expression: 'location.href', contextId, returnByValue: true
+      }, sessionId);
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'URL evaluation failed');
+      const current = String(result.result?.value ?? '');
       return matcher ? matcher.test(current) : current.includes(expected as string);
     }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
   }
-  private async pollUntil(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
-    const started = Date.now();
-    while (Date.now() - started < timeoutMs) { if (await check()) return; await delay(100); }
-    throw new Error(message);
+  /**
+   * Poll only the page/session that was active when the wait began. Reject as
+   * soon as Chromium detaches that session or navigates its main document.
+   */
+  private async pollUntilOnPage(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const frameId = this.mainFrameId;
+    const startingLoaderId = this.mainFrameLoaderId;
+
+    if (!sessionId || !targetId) throw new Error('Cannot wait without an active browser page');
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Wait timeoutMs must be a positive finite number');
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+      let timeout: NodeJS.Timeout | undefined;
+      const cleanup = (): void => {
+        if (timer) clearTimeout(timer);
+        if (timeout) clearTimeout(timeout);
+        offDetached();
+        offNavigated();
+      };
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+      const offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          finish(new Error(`Browser page ${targetId} was detached while waiting`));
+        }
+      });
+      const offNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
+        const frame = params.frame as { id?: string; loaderId?: string } | undefined;
+        if (eventSessionId === sessionId && frame?.id === frameId &&
+            frame.loaderId && frame.loaderId !== startingLoaderId) {
+          finish(new Error(`Browser page ${targetId} navigated while waiting`));
+        }
+      });
+      const poll = async (): Promise<void> => {
+        if (settled) return;
+        try {
+          if (await check()) {
+            finish();
+            return;
+          }
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        if (!settled) timer = setTimeout(() => { void poll(); }, 100);
+      };
+      timeout = setTimeout(() => finish(new Error(message)), timeoutMs);
+      void poll();
+    });
   }
 
   async click(locator: Locator): Promise<void> {
