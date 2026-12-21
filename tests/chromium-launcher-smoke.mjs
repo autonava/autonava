@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ChromiumLauncher, resolveChromiumExecutable } from '../dist/src/browser/ChromiumLauncher.js';
@@ -108,7 +108,7 @@ setInterval(() => {}, 1000);
       /already running/
     );
     await launcher.close();
-    await assert.rejects(() => readFile(profile), { code: 'ENOENT' });
+    await assert.rejects(() => stat(profile), { code: 'ENOENT' });
     assert.equal(launcher.userDataDir, undefined);
     assert.equal(launcher.browserWebSocketUrl, undefined);
     assert.equal(launcher.process, undefined);
