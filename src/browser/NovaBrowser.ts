@@ -390,6 +390,7 @@ export class NovaBrowser {
       let offLifecycle = () => {};
       let offLoadEvent = () => {};
       let offDetached = () => {};
+      let offDisconnected = () => {};
       let timer: NodeJS.Timeout | undefined;
 
       const cleanup = (): void => {
@@ -398,6 +399,7 @@ export class NovaBrowser {
         offLifecycle();
         offLoadEvent();
         offDetached();
+        offDisconnected();
         if (timer) clearTimeout(timer);
       };
 
@@ -489,6 +491,9 @@ export class NovaBrowser {
         if (params.sessionId === sessionId) {
           finish(new Error(`Browser page ${targetId} was detached while waiting for navigation`));
         }
+      });
+      offDisconnected = this.cdp.on('CDP.disconnected', () => {
+        finish(new Error('CDP connection closed while waiting for navigation'));
       });
 
       timer = setTimeout(() => {
