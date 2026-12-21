@@ -108,14 +108,20 @@ export class NovaBrowser {
     await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
   }
 
-  private async refreshExecutionContext(): Promise<void> {
-    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
+  private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
+    if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
+    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, expectedSessionId);
     const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
-    this.mainFrameId = frame.id;
-    this.mainFrameLoaderId = frame.loaderId;
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
       frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
-    }, this.sessionId);
+    }, expectedSessionId);
+    // A tab switch can happen between either CDP request. Never publish an
+    // execution context captured from an old session into the active browser.
+    if (this.sessionId !== expectedSessionId) {
+      throw new Error('The active browser page changed while its execution context was being initialized');
+    }
+    this.mainFrameId = frame.id;
+    this.mainFrameLoaderId = frame.loaderId;
     this.contextId = world.executionContextId;
   }
 
@@ -345,8 +351,9 @@ export class NovaBrowser {
 
   async open(url: string): Promise<void> {
     const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const frameId = this.mainFrameId;
-    if (!sessionId || !frameId) throw new Error('No active page is available for navigation');
+    if (!sessionId || !targetId || !frameId) throw new Error('No active page is available for navigation');
 
     let expectedLoaderId: string | undefined;
     let navigationResponseReceived = false;
@@ -355,6 +362,8 @@ export class NovaBrowser {
     let settled = false;
     let offLifecycle = () => {};
     let offWithinDocument = () => {};
+    let offDetached = () => {};
+    let offDisconnected = () => {};
     let timer: NodeJS.Timeout | undefined;
     let complete!: (error?: Error) => void;
 
@@ -364,6 +373,8 @@ export class NovaBrowser {
         settled = true;
         offLifecycle();
         offWithinDocument();
+        offDetached();
+        offDisconnected();
         if (timer) clearTimeout(timer);
         if (error) reject(error);
         else resolve();
@@ -382,6 +393,14 @@ export class NovaBrowser {
         if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
         if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
         if (navigationResponseReceived && !expectedLoaderId && params.url === url) finish();
+      });
+      offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          complete(new Error(`Browser page ${targetId} was detached while navigating to ${url}`));
+        }
+      });
+      offDisconnected = this.cdp.on('CDP.disconnected', () => {
+        complete(new Error(`CDP connection closed while navigating to ${url}`));
       });
       timer = setTimeout(() => {
         finish(new Error(`Timed out waiting for navigation to complete: ${url}`));
@@ -417,7 +436,10 @@ export class NovaBrowser {
     if (sessionId !== this.sessionId) {
       throw new Error('The active browser page changed while navigation was in progress');
     }
-    await this.refreshExecutionContext();
+    await this.refreshExecutionContext(sessionId);
+    if (sessionId !== this.sessionId) {
+      throw new Error('The active browser page changed while navigation was in progress');
+    }
     this.initializeEngines();
   }
 
@@ -454,6 +476,7 @@ export class NovaBrowser {
         if (pollTimer) clearTimeout(pollTimer);
         offWithinDocument();
         offDetached();
+        offDisconnected();
       };
       const finish = (error?: Error): void => {
         if (settled) return;
@@ -470,9 +493,13 @@ export class NovaBrowser {
           return;
         }
         try {
-          if (loaderId) this.mainFrameLoaderId = loaderId;
-          await this.refreshExecutionContext();
+          await this.refreshExecutionContext(sessionId);
           if (settled) return;
+          if (this.sessionId !== sessionId) {
+            finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+            return;
+          }
+          if (loaderId) this.mainFrameLoaderId = loaderId;
           this.initializeEngines();
           finish();
         } catch (error) {
@@ -494,6 +521,9 @@ export class NovaBrowser {
         if (params.sessionId === sessionId) {
           finish(new Error(`Browser page ${targetId} was detached while waiting for navigation`));
         }
+      });
+      offDisconnected = this.cdp.on('CDP.disconnected', () => {
+        finish(new Error('CDP connection closed while waiting for navigation'));
       });
 
       // Event delivery differs for some Chromium navigation paths. Poll the
