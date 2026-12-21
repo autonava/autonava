@@ -102,14 +102,20 @@ export class NovaBrowser {
     await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
   }
 
-  private async refreshExecutionContext(): Promise<void> {
-    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
+  private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
+    if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
+    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, expectedSessionId);
     const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
-    this.mainFrameId = frame.id;
-    this.mainFrameLoaderId = frame.loaderId;
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
       frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
-    }, this.sessionId);
+    }, expectedSessionId);
+    // A tab switch can happen between either CDP request. Never publish an
+    // execution context captured from an old session into the active browser.
+    if (this.sessionId !== expectedSessionId) {
+      throw new Error('The active browser page changed while its execution context was being initialized');
+    }
+    this.mainFrameId = frame.id;
+    this.mainFrameLoaderId = frame.loaderId;
     this.contextId = world.executionContextId;
   }
 
@@ -411,8 +417,9 @@ export class NovaBrowser {
           if (this.sessionId !== sessionId) {
             throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
           }
-          await this.refreshExecutionContext();
+          await this.refreshExecutionContext(sessionId);
           if (settled) return;
+          if (this.sessionId !== sessionId) throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
           this.initializeEngines();
           finish();
         } catch (error) {
