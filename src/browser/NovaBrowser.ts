@@ -354,6 +354,13 @@ export class NovaBrowser {
     const targetId = this.targetId;
     const frameId = this.mainFrameId;
     if (!sessionId || !targetId || !frameId) throw new Error('No active page is available for navigation');
+    const normalizedRequestedUrl = (() => {
+      try { return new URL(url).href; } catch { return url; }
+    })();
+    const matchesRequestedUrl = (candidate: string): boolean => {
+      try { return new URL(candidate).href === normalizedRequestedUrl; }
+      catch { return candidate === url; }
+    };
 
     let expectedLoaderId: string | undefined;
     let navigationResponseReceived = false;
@@ -392,7 +399,7 @@ export class NovaBrowser {
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
         if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
         if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
-        if (navigationResponseReceived && !expectedLoaderId && params.url === url) finish();
+        if (navigationResponseReceived && !expectedLoaderId && typeof params.url === 'string' && matchesRequestedUrl(params.url)) finish();
       });
       offDetached = this.cdp.on('Target.detachedFromTarget', params => {
         if (params.sessionId === sessionId) {
@@ -424,7 +431,7 @@ export class NovaBrowser {
       expectedLoaderId = result.loaderId;
       navigationResponseReceived = true;
       if (expectedLoaderId && observedLoaders.has(expectedLoaderId)) complete();
-      else if (!expectedLoaderId && observedSameDocumentUrls.has(url)) complete();
+      else if (!expectedLoaderId && [...observedSameDocumentUrls].some(matchesRequestedUrl)) complete();
 
       await navigationReady;
     } catch (error) {
@@ -487,20 +494,21 @@ export class NovaBrowser {
         else resolve();
       };
 
-      const finishAfterNavigation = async (loaderId?: string): Promise<void> => {
+      const finishAfterNavigation = async (): Promise<void> => {
         if (settled) return;
         if (this.sessionId !== sessionId) {
           finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
           return;
         }
         try {
+          // refreshExecutionContext reads the current main-frame loader. Do not
+          // overwrite it with the loader observed before an intervening nav.
           await this.refreshExecutionContext(sessionId);
           if (settled) return;
           if (this.sessionId !== sessionId) {
             finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
             return;
           }
-          if (loaderId) this.mainFrameLoaderId = loaderId;
           this.initializeEngines();
           finish();
         } catch (error) {
@@ -546,7 +554,7 @@ export class NovaBrowser {
           const frame = tree?.frameTree?.frame as { id?: string; loaderId?: string } | undefined;
           if (frame?.id === frameId && frame.loaderId && frame.loaderId !== startingLoaderId) {
             if (waitUntil === 'commit') {
-              await finishAfterNavigation(frame.loaderId);
+              await finishAfterNavigation();
               return;
             }
 
