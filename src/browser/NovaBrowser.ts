@@ -102,14 +102,20 @@ export class NovaBrowser {
     await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
   }
 
-  private async refreshExecutionContext(): Promise<void> {
-    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, this.sessionId);
+  private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
+    if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
+    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, expectedSessionId);
     const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
-    this.mainFrameId = frame.id;
-    this.mainFrameLoaderId = frame.loaderId;
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
       frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
-    }, this.sessionId);
+    }, expectedSessionId);
+    // A tab switch can happen between either CDP request. Never publish an
+    // execution context captured from an old session into the active browser.
+    if (this.sessionId !== expectedSessionId) {
+      throw new Error('The active browser page changed while its execution context was being initialized');
+    }
+    this.mainFrameId = frame.id;
+    this.mainFrameLoaderId = frame.loaderId;
     this.contextId = world.executionContextId;
   }
 
@@ -363,8 +369,12 @@ export class NovaBrowser {
       throw new Error('Navigation timeoutMs must be a positive finite number');
     }
 
+    // Bind the navigation wait to the page/session that was active when it
+    // was armed. A later tab switch must not redirect this waiter.
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const frameId = this.mainFrameId;
-    if (!frameId) throw new Error('Main frame is not initialized');
+    if (!sessionId || !targetId || !frameId) throw new Error('No active page is available for navigation');
 
     const startingLoaderId = this.mainFrameLoaderId;
     const expectedLifecycle = waitUntil === 'domcontentloaded' ? 'DOMContentLoaded' : 'load';
@@ -373,15 +383,23 @@ export class NovaBrowser {
       let settled = false;
       let completing = false;
       let candidateLoaderId: string | undefined;
+      let lifecycleReady = false;
+      let loadEventReady = false;
       let offFrameNavigated = () => {};
       let offWithinDocument = () => {};
       let offLifecycle = () => {};
+      let offLoadEvent = () => {};
+      let offDetached = () => {};
+      let offDisconnected = () => {};
       let timer: NodeJS.Timeout | undefined;
 
       const cleanup = (): void => {
         offFrameNavigated();
         offWithinDocument();
         offLifecycle();
+        offLoadEvent();
+        offDetached();
+        offDisconnected();
         if (timer) clearTimeout(timer);
       };
 
@@ -398,8 +416,12 @@ export class NovaBrowser {
         completing = true;
         if (loaderId) this.mainFrameLoaderId = loaderId;
         try {
-          await this.refreshExecutionContext();
+          if (this.sessionId !== sessionId) {
+            throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
+          }
+          await this.refreshExecutionContext(sessionId);
           if (settled) return;
+          if (this.sessionId !== sessionId) throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
           this.initializeEngines();
           finish();
         } catch (error) {
@@ -407,29 +429,71 @@ export class NovaBrowser {
         }
       };
 
+      const maybeFinishNavigation = (): void => {
+        if (!candidateLoaderId) return;
+        if (waitUntil === 'domcontentloaded' && lifecycleReady) {
+          void finishAfterDocumentReady(candidateLoaderId);
+        } else if (waitUntil === 'load' && (loadEventReady || lifecycleReady)) {
+          void finishAfterDocumentReady(candidateLoaderId);
+        }
+      };
+
       offFrameNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId) return;
+        if (eventSessionId !== sessionId) return;
         const frame = params.frame as { id?: string; loaderId?: string } | undefined;
         if (frame?.id !== frameId || !frame.loaderId) return;
         if (startingLoaderId && frame.loaderId === startingLoaderId) return;
 
         candidateLoaderId = frame.loaderId;
         if (waitUntil === 'commit') void finishAfterDocumentReady(frame.loaderId);
+        else maybeFinishNavigation();
       });
 
       offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
-        // Same-document navigations (hash changes / history.pushState) retain the
-        // current execution context, so no isolated world refresh is required.
+        if (eventSessionId !== sessionId || params.frameId !== frameId) return;
+        // Same-document navigations (hash changes / history.pushState) retain
+        // the current execution context, so no isolated world refresh is needed.
+        if (this.sessionId !== sessionId) {
+          finish(new Error(`Browser page ${targetId} changed while waiting for navigation`));
+          return;
+        }
         finish();
       });
 
       offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
-        if (eventSessionId !== this.sessionId || params.frameId !== frameId) return;
+        if (eventSessionId !== sessionId || params.frameId !== frameId) return;
         if (params.name !== expectedLifecycle || typeof params.loaderId !== 'string') return;
         if (startingLoaderId && params.loaderId === startingLoaderId) return;
         if (candidateLoaderId && params.loaderId !== candidateLoaderId) return;
-        void finishAfterDocumentReady(params.loaderId);
+
+        candidateLoaderId ??= params.loaderId;
+        if (waitUntil === 'commit') void finishAfterDocumentReady(params.loaderId);
+        else {
+          lifecycleReady = true;
+          maybeFinishNavigation();
+        }
+      });
+
+      // Some Chromium navigations (notably data: URL navigations in headless
+      // runs) can omit Page.lifecycleEvent load notifications. This event has
+      // no loader ID, so accept it only after a new main-frame loader has been
+      // positively observed on the same originating CDP session.
+      if (waitUntil === 'load') {
+        offLoadEvent = this.cdp.on('Page.loadEventFired', (_params, eventSessionId) => {
+          if (eventSessionId !== sessionId || this.sessionId !== sessionId) return;
+          if (!candidateLoaderId) return;
+          loadEventReady = true;
+          maybeFinishNavigation();
+        });
+      }
+
+      offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          finish(new Error(`Browser page ${targetId} was detached while waiting for navigation`));
+        }
+      });
+      offDisconnected = this.cdp.on('CDP.disconnected', () => {
+        finish(new Error('CDP connection closed while waiting for navigation'));
       });
 
       timer = setTimeout(() => {
@@ -453,33 +517,97 @@ export class NovaBrowser {
 
   async wait(ms: number): Promise<void> { await delay(ms); }
   async waitFor(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => (await this.locators.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => (await engine.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
   }
   async waitForVisible(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
   }
   async waitForEnabled(locator: Locator, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { const m = await this.locators.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
   }
   async waitForText(locator: Locator, expected: string, timeoutMs = 10000): Promise<void> {
-    await this.pollUntil(async () => { try { return (await this.getText(locator)).includes(expected); } catch { return false; } }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
+    const engine = this.locators;
+    await this.pollUntilOnPage(async () => { const matches = await engine.find(locator); return matches.length === 1 && (matches[0]!.text ?? '').includes(expected); }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
   }
   async waitForUrl(expected: string | RegExp, timeoutMs = 10000): Promise<void> {
-    // Clone the expression and remove stateful flags. RegExp.test() advances
-    // lastIndex for global/sticky expressions, which makes polling inconsistent.
+    // Bind the wait to the session and execution context that were active when
+    // it started. A tab switch must never redirect a pending wait to another page.
+    const sessionId = this.sessionId;
+    const contextId = this.contextId;
     const matcher = typeof expected === 'string'
       ? undefined
       : new RegExp(expected.source, expected.flags.replace(/[gy]/g, ''));
 
-    await this.pollUntil(async () => {
-      const current = await this.url();
+    await this.pollUntilOnPage(async () => {
+      const result = await this.cdp.send<any>('Runtime.evaluate', {
+        expression: 'location.href', contextId, returnByValue: true
+      }, sessionId);
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'URL evaluation failed');
+      const current = String(result.result?.value ?? '');
       return matcher ? matcher.test(current) : current.includes(expected as string);
     }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
   }
-  private async pollUntil(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
-    const started = Date.now();
-    while (Date.now() - started < timeoutMs) { if (await check()) return; await delay(100); }
-    throw new Error(message);
+  /**
+   * Poll only the page/session that was active when the wait began. Reject as
+   * soon as Chromium detaches that session or navigates its main document.
+   */
+  private async pollUntilOnPage(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const frameId = this.mainFrameId;
+    const startingLoaderId = this.mainFrameLoaderId;
+
+    if (!sessionId || !targetId) throw new Error('Cannot wait without an active browser page');
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Wait timeoutMs must be a positive finite number');
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+      let timeout: NodeJS.Timeout | undefined;
+      const cleanup = (): void => {
+        if (timer) clearTimeout(timer);
+        if (timeout) clearTimeout(timeout);
+        offDetached();
+        offNavigated();
+      };
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+      const offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+        if (params.sessionId === sessionId) {
+          finish(new Error(`Browser page ${targetId} was detached while waiting`));
+        }
+      });
+      const offNavigated = this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
+        const frame = params.frame as { id?: string; loaderId?: string } | undefined;
+        if (eventSessionId === sessionId && frame?.id === frameId &&
+            frame.loaderId && frame.loaderId !== startingLoaderId) {
+          finish(new Error(`Browser page ${targetId} navigated while waiting`));
+        }
+      });
+      const poll = async (): Promise<void> => {
+        if (settled) return;
+        try {
+          if (await check()) {
+            finish();
+            return;
+          }
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        if (!settled) timer = setTimeout(() => { void poll(); }, 100);
+      };
+      timeout = setTimeout(() => finish(new Error(message)), timeoutMs);
+      void poll();
+    });
   }
 
   async click(locator: Locator): Promise<void> {

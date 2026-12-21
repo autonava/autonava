@@ -15,10 +15,12 @@ export class CdpClient {
   private nextId = 0;
   private pending = new Map<number, PendingCommand>();
   private listeners = new Map<string, Set<CdpEventListener>>();
+  private disconnectNotified = false;
   constructor(private readonly createSocket: (url: string) => WebSocket = url => new WebSocket(url)) {}
   async connect(url: string, timeoutMs = 10000): Promise<void> {
     if (this.socket && this.socket.readyState < WebSocket.CLOSING) throw new Error('CDP client is already connected or connecting');
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('CDP connection timeoutMs must be a positive finite number');
+    this.disconnectNotified = false;
     let socket: WebSocket;
     try { socket = this.createSocket(url); }
     catch (error) { throw new Error(`Unable to create CDP WebSocket: ${this.errorMessage(error)}`); }
@@ -37,7 +39,10 @@ export class CdpClient {
     });
     socket.addEventListener('message', event => this.onMessage(String(event.data)));
     socket.addEventListener('error', () => this.rejectPending(new Error('CDP WebSocket encountered a connection error')));
-    socket.addEventListener('close', () => this.rejectPending(new Error('CDP connection closed while commands were pending')));
+    socket.addEventListener('close', () => {
+      this.notifyDisconnected();
+      this.rejectPending(new Error('CDP connection closed while commands were pending'));
+    });
   }
   send<T = any>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = 15000): Promise<T> {
     const socket = this.socket;
@@ -61,8 +66,17 @@ export class CdpClient {
   async close(): Promise<void> {
     const socket = this.socket;
     if (!socket) return;
+    this.notifyDisconnected();
     this.rejectPending(new Error('CDP client closed while commands were pending'));
     if (socket.readyState < WebSocket.CLOSING) { try { socket.close(); } catch { /* Pending commands are already rejected. */ } }
+  }
+  private notifyDisconnected(): void {
+    if (this.disconnectNotified) return;
+    this.disconnectNotified = true;
+    for (const callback of [...(this.listeners.get('CDP.disconnected') ?? [])]) {
+      try { callback({}); }
+      catch { /* Disconnect observers must not block transport cleanup. */ }
+    }
   }
   private rejectPending(error: Error): void {
     for (const [id, item] of this.pending) { clearTimeout(item.timer); this.pending.delete(id); item.reject(new Error(`${error.message} (command ${id})`)); }

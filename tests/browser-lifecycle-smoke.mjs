@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AutoNavaBrowser } from '../dist/src/index.js';
+
+const missingLocator = { type: 'id', value: 'lifecycle-ready' };
+
+// A locator wait belongs to the CDP session on which it started. Switching
+// tabs detaches that session, so the wait must reject instead of accidentally
+// resolving against a different tab that happens to contain the same locator.
+let navigationServer;
+const browser = await AutoNavaBrowser.launch({ headless: true });
+try {
+  const firstPageId = browser.activePageId();
+  await browser.setContent('<!doctype html><html><body><h1>First page</h1></body></html>');
+
+  const pendingLocator = browser.waitForVisible(missingLocator, 5000);
+  const pendingOutcome = pendingLocator.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await browser.wait(150);
+
+  const secondPageId = await browser.newPage('about:blank');
+  await browser.setContent('<!doctype html><html><body><h1 id="lifecycle-ready">Second tab only</h1></body></html>');
+  const outcome = await pendingOutcome;
+  assert.equal(outcome.status, 'rejected', 'a wait bound to a detached tab must not resolve against the new active tab');
+  assert.equal(await browser.getText(missingLocator), 'Second tab only');
+
+  await browser.switchPage(firstPageId);
+  await browser.setContent('<!doctype html><html><body><h1 id="lifecycle-ready">First tab restored</h1></body></html>');
+  await browser.waitForVisible(missingLocator, 2000);
+  assert.equal(await browser.getText(missingLocator), 'First tab restored');
+
+  // Exercise waitForNavigation independently of open(): the waiter is armed
+  // before a real link click triggers a top-level document navigation.
+  // Chromium blocks top-level data: URL navigations. Use a local HTTP
+  // destination so this test exercises a real browser document navigation.
+  navigationServer = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end('<!doctype html><html><head><title>Lifecycle Navigation</title></head><body><h1 id="after-navigation">Navigation complete</h1></body></html>');
+  });
+  navigationServer.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    navigationServer.once('listening', resolve);
+    navigationServer.once('error', reject);
+  });
+  const address = navigationServer.address();
+  assert.ok(address && typeof address === 'object');
+  const destination = `http://127.0.0.1:${address.port}/destination`;
+  await browser.setContent(`<!doctype html><html><body><a id="navigate" href="${destination}">Navigate</a></body></html>`);
+  const navigationLocator = browser.waitForVisible({ type: 'id', value: 'only-after-navigation' }, 5000);
+  const navigationLocatorOutcome = navigationLocator.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await browser.wait(100);
+
+  const navigation = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
+  await browser.click({ type: 'id', value: 'navigate' });
+  await navigation;
+  assert.equal((await navigationLocatorOutcome).status, 'rejected', 'navigation must settle locator work using the destroyed document context');
+  assert.equal(await browser.url(), destination);
+  assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
+
+  // DOMContentLoaded must resolve independently of the later load event.
+  await browser.setContent(`<!doctype html><html><body><a id="navigate-domcontentloaded" href="${destination}/domcontentloaded">Navigate at DOMContentLoaded</a></body></html>`);
+  const domContentLoadedNavigation = browser.waitForNavigation({ waitUntil: 'domcontentloaded', timeoutMs: 5000 });
+  await browser.click({ type: 'id', value: 'navigate-domcontentloaded' });
+  await domContentLoadedNavigation;
+  assert.equal(await browser.url(), `${destination}/domcontentloaded`);
+  assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
+
+  // Closing a non-active tab must not disturb the active page/session.
+  await browser.closePage(secondPageId);
+  assert.equal(browser.activePageId(), firstPageId);
+  assert.equal(await browser.getText({ type: 'id', value: 'after-navigation' }), 'Navigation complete');
+
+  // Closing the active tab while a locator operation is pending must settle
+  // that operation and leave the remaining tab usable.
+  const thirdPageId = await browser.newPage('about:blank');
+  const activeTabWait = browser.waitForVisible({ type: 'id', value: 'never-created' }, 5000);
+  const activeTabOutcome = activeTabWait.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await browser.wait(100);
+  await browser.closePage(thirdPageId);
+  assert.equal((await activeTabOutcome).status, 'rejected');
+  assert.equal(browser.activePageId(), firstPageId);
+  assert.equal(await browser.url(), `${destination}/domcontentloaded`);
+} finally {
+  await browser.close();
+  if (typeof navigationServer !== 'undefined' && navigationServer.listening) {
+    await new Promise(resolve => navigationServer.close(resolve));
+  }
+}
+
+// close() must be idempotent.
+const closeBrowser = await AutoNavaBrowser.launch({ headless: true });
+await closeBrowser.close();
+await closeBrowser.close();
+
+// Closing the browser while a CDP-backed operation is active must settle the
+// operation instead of leaving a pending promise behind.
+const closingBrowser = await AutoNavaBrowser.launch({ headless: true });
+const inFlightWait = closingBrowser.waitForVisible({ type: 'id', value: 'never-created' }, 5000);
+const inFlightOutcome = inFlightWait.then(
+  () => ({ status: 'resolved' }),
+  error => ({ status: 'rejected', error })
+);
+const inFlightNavigation = closingBrowser.waitForNavigation({ timeoutMs: 5000 });
+const navigationOutcome = inFlightNavigation.then(
+  () => ({ status: 'resolved' }),
+  error => ({ status: 'rejected', error })
+);
+await closingBrowser.wait(100);
+await closingBrowser.close();
+assert.equal((await inFlightOutcome).status, 'rejected');
+assert.equal((await navigationOutcome).status, 'rejected',
+  'browser shutdown must reject event-driven navigation waits immediately');
+
+// Exercise browser-level cleanup after Chromium has started but CDP connection
+// fails. The fake process records its profile and PID so cleanup is observable.
+if (process.platform !== 'win32') {
+  const fixtureDir = await mkdtemp(join(tmpdir(), 'autonava-browser-lifecycle-'));
+  const fakeChromium = join(fixtureDir, 'fake-chromium');
+  const profileMarker = join(fixtureDir, 'profile-path.txt');
+  const pidMarker = join(fixtureDir, 'chromium.pid');
+
+  await writeFile(
+    fakeChromium,
+    `#!/bin/sh
+profile=''
+for arg in "$@"; do
+  case "$arg" in
+    --user-data-dir=*) profile="\${arg#*=}" ;;
+  esac
+done
+printf '%s' "$profile" > "${profileMarker}"
+printf '%s' "$$" > "${pidMarker}"
+printf '1\n/devtools/browser/fake\n' > "$profile/DevToolsActivePort"
+exec sleep 30
+`,
+    'utf8'
+  );
+  await chmod(fakeChromium, 0o755);
+
+  try {
+    await assert.rejects(
+      () => AutoNavaBrowser.launch({ executablePath: fakeChromium, startupTimeoutMs: 1500 }),
+      /ECONNREFUSED|WebSocket|connect/i
+    );
+
+    const profile = await readFile(profileMarker, 'utf8');
+    const pid = Number(await readFile(pidMarker, 'utf8'));
+    await assert.rejects(() => stat(profile), { code: 'ENOENT' });
+
+    let processStillRunning = true;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      try {
+        process.kill(pid, 0);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      } catch (error) {
+        if (error.code === 'ESRCH') {
+          processStillRunning = false;
+          break;
+        }
+        throw error;
+      }
+    }
+    assert.equal(processStillRunning, false, 'failed browser initialization must terminate its Chromium process');
+  } finally {
+    await rm(fixtureDir, { recursive: true, force: true });
+  }
+}
+
+// Repeated launch/close cycles catch leaked Chromium processes and profiles;
+// the dedicated launcher suite separately asserts profile removal per launch.
+for (let cycle = 0; cycle < 3; cycle += 1) {
+  const cycleBrowser = await AutoNavaBrowser.launch({ headless: true });
+  assert.ok((await cycleBrowser.listPages()).length >= 1);
+  await cycleBrowser.close();
+}
+
+// A tab switch during execution-context creation must not overwrite the
+// newly active page with frame/context IDs captured from the old session.
+const contextRaceBrowser = new AutoNavaBrowser();
+let releaseStaleWorld;
+let notifyStaleWorldStarted;
+const staleWorldStarted = new Promise(resolve => { notifyStaleWorldStarted = resolve; });
+const contextRaceCdp = {
+  async send(method, params, sessionId) {
+    if (method === 'Page.getFrameTree') {
+      assert.equal(sessionId, 'old-session');
+      return { frameTree: { frame: { id: 'old-frame', loaderId: 'old-loader' } } };
+    }
+    if (method === 'Page.createIsolatedWorld') {
+      assert.equal(sessionId, 'old-session', 'both initialization commands must stay on the captured session');
+      assert.equal(params.frameId, 'old-frame');
+      notifyStaleWorldStarted();
+      return new Promise(resolve => { releaseStaleWorld = resolve; });
+    }
+    throw new Error(`Unexpected CDP command: ${method}`);
+  }
+};
+Object.defineProperty(contextRaceBrowser, 'cdp', { value: contextRaceCdp });
+contextRaceBrowser.sessionId = 'old-session';
+contextRaceBrowser.mainFrameId = 'existing-frame';
+contextRaceBrowser.mainFrameLoaderId = 'existing-loader';
+contextRaceBrowser.contextId = 7;
+const staleRefresh = contextRaceBrowser.refreshExecutionContext('old-session');
+await staleWorldStarted;
+contextRaceBrowser.sessionId = 'new-session';
+releaseStaleWorld({ executionContextId: 99 });
+await assert.rejects(staleRefresh, /active browser page changed/i);
+assert.equal(contextRaceBrowser.mainFrameId, 'existing-frame');
+assert.equal(contextRaceBrowser.mainFrameLoaderId, 'existing-loader');
+assert.equal(contextRaceBrowser.contextId, 7);
+
+console.log('AutoNava browser lifecycle regression tests: PASS');
