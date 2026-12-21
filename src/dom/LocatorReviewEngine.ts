@@ -33,13 +33,13 @@ export interface LocatorReviewReport {
 }
 
 const STRATEGY_WEIGHT: Record<LocatorCandidate['strategy'], number> = {
-  testid: 110,
-  'aria-label': 105,
-  id: 100,
-  name: 95,
-  placeholder: 90,
-  css: 70,
-  xpath: 45
+  testid: 100,
+  'aria-label': 98,
+  id: 95,
+  name: 90,
+  placeholder: 85,
+  css: 65,
+  xpath: 40
 };
 
 const toLocator = (candidate: LocatorCandidate): Locator => {
@@ -101,7 +101,7 @@ export class LocatorReviewEngine {
       .map(candidate => {
         const dynamic = candidate.strategy === 'id' && dynamicIdentifier(candidate.value);
         const score = Math.max(0, Math.min(100,
-          Math.round((STRATEGY_WEIGHT[candidate.strategy] ?? 50) * 0.7 + candidate.score * 0.3) -
+          Math.round((STRATEGY_WEIGHT[candidate.strategy] ?? 50) * 0.8 + candidate.score * 0.2) -
           (dynamic ? 30 : 0)
         ));
         return {
