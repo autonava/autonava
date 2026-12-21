@@ -30,6 +30,8 @@ try {
 
   await browser.evaluate("document.querySelector('#overlay').remove()");
   await browser.click({ type: 'id', value: 'visible' });
+  // Native typing inserts at the current caret; place it at the end for this append assertion.
+  await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
   await browser.type({ type: 'id', value: 'editable' }, ' after');
   assert.equal(await browser.evaluate("document.querySelector('#editable').value"), 'before after');
   await browser.clear({ type: 'id', value: 'editable' });
