@@ -568,7 +568,7 @@ export class NovaBrowser {
               ? state === 'interactive' || state === 'complete'
               : state === 'complete';
             if (isReady) {
-              await finishAfterNavigation(frame.loaderId);
+              await finishAfterNavigation();
               return;
             }
           }
