@@ -45,6 +45,18 @@ function deepResolveExpression(locator: Locator): string {
     if(!e)throw new Error('Element not found'); return e; })()`;
 }
 
+type ActionabilityReason =
+  | 'ELEMENT_NOT_FOUND'
+  | 'ELEMENT_DETACHED'
+  | 'ELEMENT_NOT_VISIBLE'
+  | 'ELEMENT_DISABLED'
+  | 'POINTER_EVENTS_BLOCKED'
+  | 'ELEMENT_OBSCURED'
+  | 'ELEMENT_READ_ONLY'
+  | 'GEOMETRY_UNSTABLE'
+  | 'NOT_EDITABLE'
+  | 'EVALUATION_FAILED';
+
 interface ActionabilityResult {
   x: number;
   y: number;
@@ -63,7 +75,7 @@ export class InputEngine {
 
   private async first(locator: Locator) {
     const matches = await this.locators.find(locator);
-    if (matches.length === 0) throw new AutoNavaStrictLocatorError(`Element not found: ${JSON.stringify(locator)}`, { details: { operation: 'resolve', locator } });
+    if (matches.length === 0) throw new AutoNavaActionabilityError(`Element not found: ${JSON.stringify(locator)}`, { details: { operation: 'resolve', locator, actionabilityReason: 'ELEMENT_NOT_FOUND' } });
     if (matches.length > 1) throw new AutoNavaStrictLocatorError(`Locator is ambiguous (${matches.length} matches): ${JSON.stringify(locator)}`, { details: { operation: 'resolve', locator } });
     return matches[0]!;
   }
@@ -81,11 +93,15 @@ export class InputEngine {
   }
 
   private isRetryableReadinessError(error: Error): boolean {
-    return /Element not found|Deep locator expected one match, found 0|detached from the document|not visible|Element is disabled|obscured by another element|cannot receive pointer events|read-only|geometry is not stable/i.test(error.message);
+    if (!(error instanceof AutoNavaActionabilityError)) return false;
+    return new Set<ActionabilityReason>([
+      'ELEMENT_NOT_FOUND', 'ELEMENT_DETACHED', 'ELEMENT_NOT_VISIBLE', 'ELEMENT_DISABLED',
+      'POINTER_EVENTS_BLOCKED', 'ELEMENT_OBSCURED', 'ELEMENT_READ_ONLY', 'GEOMETRY_UNSTABLE'
+    ]).has(error.details.actionabilityReason as ActionabilityReason);
   }
 
   private async scrollIntoView(locator: Locator, deadline: number, timeoutMs: number): Promise<void> {
-    let lastError: Error = new Error('Element not found');
+    let lastError: Error = new AutoNavaActionabilityError('Element not found', { details: { operation: 'scrollIntoView', locator, actionabilityReason: 'ELEMENT_NOT_FOUND' } });
     const expression = `(${deepResolveExpression(locator)}).scrollIntoView({block:'center',inline:'center'})`;
     while (Date.now() <= deadline) {
       try {
@@ -114,7 +130,7 @@ export class InputEngine {
     deadline: number,
     timeoutMs: number
   ): Promise<ActionabilityResult> {
-    let lastError: Error = new Error('Element geometry is not stable');
+    let lastError: Error = new AutoNavaActionabilityError('Element geometry is not stable', { details: { operation: action, locator, actionabilityReason: 'GEOMETRY_UNSTABLE' } });
     let previous: ActionabilityResult | undefined;
     while (Date.now() <= deadline) {
       try {
@@ -122,7 +138,7 @@ export class InputEngine {
         const current = await this.assertActionable(locator, action);
         if (previous && this.sameGeometry(previous, current)) return current;
         previous = current;
-        lastError = new Error('Element geometry is not stable');
+        lastError = new AutoNavaActionabilityError('Element geometry is not stable', { details: { operation: action, locator, actionabilityReason: 'GEOMETRY_UNSTABLE' } });
       } catch (error) {
         lastError = this.errorOf(error);
         if (!this.isRetryableReadinessError(lastError)) throw lastError;
@@ -142,45 +158,58 @@ export class InputEngine {
    */
   private async assertActionable(locator: Locator, action: 'click' | 'type' | 'clear'): Promise<ActionabilityResult> {
     const expression = `(() => {
-      const e = ${deepResolveExpression(locator)};
-      if (!e.isConnected) throw new Error('Element is detached from the document');
+      let e;
+      try { e = ${deepResolveExpression(locator)}; }
+      catch (error) {
+        return { ready: false, reason: 'ELEMENT_NOT_FOUND', message: error instanceof Error ? error.message : 'Element not found' };
+      }
+      if (!e.isConnected) return { ready: false, reason: 'ELEMENT_DETACHED', message: 'Element is detached from the document' };
       const style = getComputedStyle(e);
       const rect = e.getBoundingClientRect();
       const visible = style.display !== 'none' && style.visibility !== 'hidden' &&
         Number(style.opacity) !== 0 && rect.width > 0 && rect.height > 0;
-      if (!visible) throw new Error('Element is not visible');
+      if (!visible) return { ready: false, reason: 'ELEMENT_NOT_VISIBLE', message: 'Element is not visible' };
       const disabled = ('disabled' in e && e.disabled) || e.getAttribute('aria-disabled') === 'true';
-      if (disabled) throw new Error('Element is disabled');
+      if (disabled) return { ready: false, reason: 'ELEMENT_DISABLED', message: 'Element is disabled' };
       if (style.pointerEvents === 'none' && ${JSON.stringify(action)} === 'click') {
-        throw new Error('Element cannot receive pointer events');
+        return { ready: false, reason: 'POINTER_EVENTS_BLOCKED', message: 'Element cannot receive pointer events' };
       }
       if (${JSON.stringify(action)} === 'click') {
         const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
         const root = e.getRootNode();
         const top = (root && typeof root.elementFromPoint === 'function' ? root : document).elementFromPoint(x, y);
-        if (top && top !== e && !e.contains(top) && !(root instanceof ShadowRoot && top === root.host)) throw new Error('Element is obscured by another element');
+        if (top && top !== e && !e.contains(top) && !(root instanceof ShadowRoot && top === root.host)) {
+          return { ready: false, reason: 'ELEMENT_OBSCURED', message: 'Element is obscured by another element' };
+        }
       }
       if (${JSON.stringify(action)} !== 'click') {
         const tag = e.tagName.toLowerCase();
         const editable = e.isContentEditable || ['input', 'textarea'].includes(tag);
-        if (!editable) throw new Error('Target is not an editable input or contenteditable element');
-        if (e.readOnly) throw new Error('Element is read-only');
+        if (!editable) return { ready: false, reason: 'NOT_EDITABLE', message: 'Target is not an editable input or contenteditable element' };
+        if (e.readOnly) return { ready: false, reason: 'ELEMENT_READ_ONLY', message: 'Element is read-only' };
       }
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      return { ready: true, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
     })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
     if (result?.exceptionDetails) {
       const message = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Element actionability check failed';
-      throw new AutoNavaActionabilityError(message, { details: { operation: action, locator } });
+      throw new AutoNavaActionabilityError(message, { details: { operation: action, locator, actionabilityReason: 'EVALUATION_FAILED' } });
     }
     const value = result?.result?.value;
-    if (!value || typeof value.x !== 'number' || typeof value.y !== 'number' ||
-        typeof value.width !== 'number' || typeof value.height !== 'number') {
-      throw new AutoNavaActionabilityError('Element actionability check returned no usable geometry from Chromium', { details: { operation: action, locator } });
+    if (value?.ready === false) {
+      throw new AutoNavaActionabilityError(value.message ?? 'Element is not actionable', {
+        details: { operation: action, locator, actionabilityReason: value.reason }
+      });
     }
-    return value as ActionabilityResult;
+    if (!value || value.ready !== true || typeof value.x !== 'number' || typeof value.y !== 'number' ||
+        typeof value.width !== 'number' || typeof value.height !== 'number') {
+      throw new AutoNavaActionabilityError('Element actionability check returned no usable geometry from Chromium', {
+        details: { operation: action, locator, actionabilityReason: 'EVALUATION_FAILED' }
+      });
+    }
+    return { x: value.x, y: value.y, width: value.width, height: value.height };
   }
 
   async click(locator: Locator, options: ActionOptions = {}): Promise<void> {
