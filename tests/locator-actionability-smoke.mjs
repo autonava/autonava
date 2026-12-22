@@ -49,7 +49,7 @@ try {
   await browser.evaluate(`(() => {
     const header = document.createElement('header');
     header.id = 'sticky-header';
-    Object.assign(header.style, { position: 'sticky', top: '40vh', height: '120px', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
+    Object.assign(header.style, { position: 'sticky', top: '0', height: '65vh', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
     const spacer = document.createElement('div');
     spacer.id = 'sticky-spacer';
     spacer.style.height = '1400px';
