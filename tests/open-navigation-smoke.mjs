@@ -29,6 +29,7 @@ Object.defineProperty(browser, 'cdp', { value: cdp });
 browser.sessionId = 'active-session';
 browser.targetId = 'active-target';
 browser.mainFrameId = 'main-frame';
+browser.contextId = 12;
 
 let refreshed = 0;
 browser.refreshExecutionContext = async () => { refreshed += 1; };
@@ -84,6 +85,7 @@ Object.defineProperty(sameDocumentBrowser, 'cdp', { value: sameDocumentCdp });
 sameDocumentBrowser.sessionId = 'same-document-session';
 sameDocumentBrowser.targetId = 'same-document-target';
 sameDocumentBrowser.mainFrameId = 'main-frame';
+sameDocumentBrowser.contextId = 13;
 let sameDocumentRefreshes = 0;
 sameDocumentBrowser.refreshExecutionContext = async () => { sameDocumentRefreshes += 1; };
 sameDocumentBrowser.initializeEngines = () => {};
@@ -118,6 +120,7 @@ Object.defineProperty(loaderBrowser, 'cdp', { value: loaderCdp });
 loaderBrowser.sessionId = 'loader-session';
 loaderBrowser.targetId = 'loader-target';
 loaderBrowser.mainFrameId = 'main-frame';
+loaderBrowser.contextId = 14;
 loaderBrowser.mainFrameLoaderId = 'old-loader';
 loaderBrowser.initializeEngines = () => {};
 await loaderBrowser.waitForNavigation({ waitUntil: 'load', timeoutMs: 1000 });
@@ -134,6 +137,7 @@ async function expectOpenInterruption(eventName, params, expectedError) {
   interruptedBrowser.sessionId = 'interrupted-session';
   interruptedBrowser.targetId = 'interrupted-target';
   interruptedBrowser.mainFrameId = 'main-frame';
+  interruptedBrowser.contextId = 15;
   interruptedBrowser.refreshExecutionContext = async () => {};
   interruptedBrowser.initializeEngines = () => {};
 
