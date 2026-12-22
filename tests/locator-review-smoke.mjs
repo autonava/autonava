@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { AutoNavaBrowser } from '../dist/src/index.js';
 import { LocatorReviewEngine } from '../dist/src/dom/LocatorReviewEngine.js';
+import { AutoNavaValidationError } from '../dist/src/index.js';
+
+assert.throws(
+  () => new LocatorReviewEngine().review(null),
+  error => error instanceof AutoNavaValidationError && error.code === 'AUTONAVA_VALIDATION' && error.details.operation === 'reviewLocators'
+);
 
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
