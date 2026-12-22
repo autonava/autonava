@@ -134,9 +134,9 @@ After the first package has been created on npm:
 7. Leave the environment blank; this repository's publishing workflow does not currently use a GitHub environment.
 8. Allow the trusted publisher to run **npm publish**.
 
-The repository contains `.github/workflows/publish.yml`. It runs only when a `v*` tag is pushed, verifies that the tag matches `package.json`, runs the Chromium tests and publishes using GitHub OIDC. No long-lived npm write token is needed.
+The repository contains `.github/workflows/publish.yml`. It runs only when a `v*` tag is pushed, verifies that the tagged commit is reachable from `main`, requires an associated merged pull request with an approval from someone other than the PR author on the final PR head commit, verifies that the tag matches `package.json`, runs the Chromium tests and publishes using GitHub OIDC. It does not run for pull-request events or manual dispatch. No long-lived npm write token is needed.
 
-For npm trusted publishing, the workflow uses GitHub's `id-token: write` permission, a GitHub-hosted runner, Node 22 and npm CLI 11.5.1 or newer. npm automatically creates provenance attestations when the trusted-publishing conditions are met.
+For npm trusted publishing, the workflow uses GitHub's `id-token: write` permission, a GitHub-hosted runner, Node 22 and npm CLI 11.5.1 (pinned). GitHub Actions dependencies in both workflows are pinned to immutable commit SHAs. npm automatically creates provenance attestations when the trusted-publishing conditions are met.
 
 Do not configure the npm trusted publisher until the first publication exists. Complete its first trusted publish within the configuration's validity window shown by npm.
 
@@ -160,7 +160,7 @@ git tag v0.5.0-alpha.2
 git push origin v0.5.0-alpha.2
 ```
 
-The publishing workflow derives the npm dist-tag from the prerelease identifier: `alpha`, `beta`, `rc`, or `latest` for a stable version. Review the GitHub Actions run and verify the resulting npm version and dist-tag after each publication.
+The publishing workflow derives the npm dist-tag from the prerelease identifier: `alpha`, `beta`, `rc`, or `latest` for a stable version. Review the GitHub Actions run and verify the resulting npm version and dist-tag after each publication. The release workflow fails closed if the tag is not on `main` or the merged release PR lacks a final-head approval.
 
 ## 7. Share AutoNava with testers and users
 
@@ -179,4 +179,6 @@ Describe this as an experimental Chromium-only alpha. Mention the Node.js and Ch
 - Do not publish until the package name and ownership have been confirmed.
 - Do not commit npm tokens, passwords, OTP codes or `.npmrc` credentials.
 - Run the package from a clean consumer project before announcing it.
+- The CI workflow uploads only the replay HTML report generated from its local synthetic fixture on failure; screenshots and arbitrary failure directories are deliberately excluded.
+- Release tags must point to commits on `main` that came from a merged, independently approved pull request.
 - Keep alpha/beta/rc releases off the `latest` tag until the project is ready for a stable release.
