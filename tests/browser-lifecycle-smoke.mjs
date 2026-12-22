@@ -220,4 +220,63 @@ assert.equal(contextRaceBrowser.mainFrameId, 'existing-frame');
 assert.equal(contextRaceBrowser.mainFrameLoaderId, 'existing-loader');
 assert.equal(contextRaceBrowser.contextId, 7);
 
+// A navigation waiter must reject promptly when its originating tab is
+// detached by an explicit tab switch, and the newly active tab must remain
+// usable. This catches stale navigation listeners crossing page sessions.
+const switchNavigationBrowser = await AutoNavaBrowser.launch({ headless: true });
+try {
+  const originPageId = switchNavigationBrowser.activePageId();
+  const pendingNavigation = switchNavigationBrowser.waitForNavigation({ timeoutMs: 5000 });
+  const pendingNavigationOutcome = pendingNavigation.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await switchNavigationBrowser.wait(100);
+
+  const destinationPageId = await switchNavigationBrowser.newPage('about:blank');
+  const interruptedNavigation = await pendingNavigationOutcome;
+  assert.equal(interruptedNavigation.status, 'rejected',
+    'switching tabs must reject navigation waits bound to the detached session');
+  assert.match(interruptedNavigation.error.message, /detached|changed/i);
+  assert.equal(switchNavigationBrowser.activePageId(), destinationPageId);
+  await switchNavigationBrowser.setContent('<!doctype html><html><body><h1 id="new-active-page">New active page</h1></body></html>');
+  assert.equal(await switchNavigationBrowser.getText({ type: 'id', value: 'new-active-page' }), 'New active page');
+
+  // Switching back must not be affected by listeners left behind by the
+  // rejected waiter; a fresh navigation wait should still complete normally.
+  await switchNavigationBrowser.switchPage(originPageId);
+  const sameDocumentNavigation = switchNavigationBrowser.waitForNavigation({ timeoutMs: 2000 });
+  await switchNavigationBrowser.evaluate("history.pushState({}, '', '#stage-3-3-cleanup')");
+  await sameDocumentNavigation;
+  assert.ok((await switchNavigationBrowser.url()).endsWith('#stage-3-3-cleanup'));
+} finally {
+  await switchNavigationBrowser.close();
+}
+
+// Closing an actively observed popup must settle its navigation waiter and
+// restore the opener as the active, usable page.
+const popupCloseBrowser = await AutoNavaBrowser.launch({ headless: true });
+try {
+  const openerPageId = popupCloseBrowser.activePageId();
+  await popupCloseBrowser.setContent('<!doctype html><html><body><button id="open-popup" onclick="window.open(\'about:blank\', \'_blank\')">Open popup</button></body></html>');
+  const popupPromise = popupCloseBrowser.waitForPopup({ timeoutMs: 5000 });
+  await popupCloseBrowser.click({ type: 'id', value: 'open-popup' });
+  const popup = await popupPromise;
+  const popupNavigation = popupCloseBrowser.waitForNavigation({ timeoutMs: 5000 });
+  const popupNavigationOutcome = popupNavigation.then(
+    () => ({ status: 'resolved' }),
+    error => ({ status: 'rejected', error })
+  );
+  await popupCloseBrowser.wait(100);
+  await popupCloseBrowser.closePage(popup.targetId);
+  const popupInterrupted = await popupNavigationOutcome;
+  assert.equal(popupInterrupted.status, 'rejected',
+    'closing a popup must reject navigation waits bound to that popup session');
+  assert.match(popupInterrupted.error.message, /detached|changed/i);
+  assert.equal(popupCloseBrowser.activePageId(), openerPageId);
+  assert.equal(await popupCloseBrowser.url(), 'about:blank');
+} finally {
+  await popupCloseBrowser.close();
+}
+
 console.log('AutoNava browser lifecycle regression tests: PASS');
