@@ -82,6 +82,23 @@ assert.equal(pageBrowser.activePageId(), 'next-target');
 assert.equal(await pageBrowser.evaluate('location.href'), 'recovered-page');
 await pageBrowser.close();
 
+// Locator operations already in flight must surface the same target-closed contract.
+const locatorCdp = new DetachCdp();
+const locatorBrowser = createBrowser(locatorCdp, 'locator-session', 'locator-target');
+let rejectFind;
+locatorBrowser.locators.find = () => new Promise((_resolve, reject) => { rejectFind = reject; });
+const finding = locatorBrowser.find({ type: 'id', value: 'submit' });
+await new Promise(resolve => setImmediate(resolve));
+locatorCdp.emit('Target.detachedFromTarget', { sessionId: 'locator-session' });
+rejectFind(new Error('Session detached during locator query'));
+await assert.rejects(
+  finding,
+  error => error instanceof AutoNavaTargetClosedError &&
+    error.code === 'AUTONAVA_TARGET_CLOSED' &&
+    error.details.targetId === 'locator-target'
+);
+await locatorBrowser.close();
+
 // Input operations already in flight must also surface target closure rather
 // than leaking a generic CDP error or attempting a second action.
 const inputCdp = new DetachCdp();
