@@ -116,13 +116,11 @@ jobs:
           path: "*.tgz"
           if-no-files-found: error
 
-      - name: Upload failure evidence
+      # This report comes from a local synthetic fixture. Never upload screenshots or arbitrary failure directories.
+      - name: Upload sanitized replay report
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: autonava-failure-evidence
-          path: |
-            autonava-failures/
-            autonava-replay-smoke-report.html
-            *.png
+          name: autonava-sanitized-replay-report
+          path: autonava-replay-smoke-report.html
           if-no-files-found: ignore
