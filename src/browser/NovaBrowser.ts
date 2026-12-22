@@ -328,12 +328,12 @@ export class NovaBrowser {
     const switchTo = options.switchTo ?? true;
     const allowUnverified = options.allowUnverified ?? false;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-      throw new Error('Popup timeoutMs must be a positive finite number');
+      throw new AutoNavaValidationError('Popup timeoutMs must be a positive finite number', { details: { operation: 'waitForPopup', timeoutMs } });
     }
     if (this.popupWaiterActive) {
-      throw new Error('A popup wait is already active on this AutoNavaBrowser');
+      throw new AutoNavaValidationError('A popup wait is already active on this AutoNavaBrowser', { details: { operation: 'waitForPopup' } });
     }
-    if (!this.targetId) throw new Error('No active page is available to observe popups');
+    if (!this.targetId) throw new AutoNavaTargetClosedError('No active page is available to observe popups', { details: { operation: 'waitForPopup' } });
 
     const openerId = this.targetId;
     this.popupWaiterActive = true;
@@ -403,7 +403,7 @@ export class NovaBrowser {
         };
 
         timer = setTimeout(() => {
-          finish(new Error(`Timed out waiting for a popup opened by page ${openerId} after ${timeoutMs}ms`));
+          finish(new AutoNavaTimeoutError(`Timed out waiting for a popup opened by page ${openerId} after ${timeoutMs}ms`, { details: { operation: 'waitForPopup', targetId: openerId, timeoutMs } }));
         }, timeoutMs);
         timer.unref?.();
 
@@ -684,7 +684,7 @@ export class NovaBrowser {
           if (loaderId) this.mainFrameLoaderId = loaderId;
           await this.refreshExecutionContext(sessionId);
           if (settled) return;
-          if (this.sessionId !== sessionId) throw new Error(`Browser page ${targetId} changed while waiting for navigation`);
+          if (this.sessionId !== sessionId) throw new AutoNavaNavigationError(`Browser page ${targetId} changed while waiting for navigation`, { details: { operation: 'waitForNavigation', targetId, sessionId } });
           this.initializeEngines();
           finish();
         } catch (error) {
@@ -772,7 +772,7 @@ export class NovaBrowser {
           const tree = await this.cdp.send<any>('Page.getFrameTree', {}, sessionId);
           if (settled) return;
           if (this.sessionId !== sessionId) {
-            finish(new Error('Browser page ' + targetId + ' changed while waiting for navigation'));
+            finish(new AutoNavaNavigationError('Browser page ' + targetId + ' changed while waiting for navigation', { details: { operation: 'waitForNavigation', targetId, sessionId } }));
             return;
           }
           const frame = tree?.frameTree?.frame as { id?: string; loaderId?: string } | undefined;
@@ -807,7 +807,7 @@ export class NovaBrowser {
       };
 
       timer = setTimeout(() => {
-        finish(new Error(`Timed out waiting for main-frame navigation (waitUntil=${waitUntil}) after ${timeoutMs}ms`));
+        finish(new AutoNavaTimeoutError(`Timed out waiting for main-frame navigation (waitUntil=${waitUntil}) after ${timeoutMs}ms`, { details: { operation: 'waitForNavigation', targetId, sessionId, timeoutMs } }));
       }, timeoutMs);
       timer.unref?.();
       void poll();
