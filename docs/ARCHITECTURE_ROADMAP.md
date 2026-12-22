@@ -1,6 +1,6 @@
 # AutoNava Architecture Roadmap
 
-**Status:** Planning baseline  
+**Status:** Phase A implementation complete; final Alpha acceptance approval pending  
 **Target branch:** `develop`  
 **Purpose:** Record accepted architectural recommendations for implementation during Alpha hardening and after Alpha, before the Beta release.
 
@@ -20,7 +20,9 @@ This roadmap captures architectural direction. It does not authorize expanding t
 
 **Goal:** Complete reliability work needed for a dependable Chromium Alpha. Avoid major public API redesign.
 
-### A1. Page lifecycle and session safety
+**Implementation status (2026-12-22):** A1 page lifecycle/session safety, A2 actionability reliability, and A3 typed failure semantics are implemented and merged. A4 engineering evidence is recorded in `docs/RELIABILITY_HARDENING.md`; the remaining gate is explicit maintainer approval and the reviewed release promotion.
+
+### A1. Page lifecycle and session safety — implemented (PRs #28–#31 and #35)
 - Complete the outstanding lifecycle audit documented in `docs/RELIABILITY_HARDENING.md`.
 - Test navigation, reload, tab switching, popup adoption/closure, and target closure during in-flight locator and input operations.
 - Verify execution-context invalidation and refresh behavior after navigation and target changes.
@@ -28,7 +30,7 @@ This roadmap captures architectural direction. It does not authorize expanding t
 - Keep all page-bound operations gated by transition readiness and reject new transitions after shutdown.
 - Add regression coverage for stale results and page-generation changes where needed.
 
-### A2. Actionability reliability
+### A2. Actionability reliability — implemented (PR #32)
 - Build on the existing Locator Engine and actionability implementation; do not create a parallel engine.
 - Progressively add bounded readiness retries for attachment, visibility, non-zero geometry, enabled/editable state, stability, and pointer interception.
 - Enforce locator uniqueness according to the documented strictness contract.
@@ -36,13 +38,13 @@ This roadmap captures architectural direction. It does not authorize expanding t
 - Retry readiness checks before dispatch. Do not blindly replay an action after dispatch when its outcome may be uncertain or the action may have side effects.
 - Cover moving elements, overlays, sticky headers, detachment/replacement, and timeout diagnostics with regression tests.
 
-### A3. Typed failure semantics
+### A3. Typed failure semantics — implemented (PR #33)
 - Introduce a common AutoNava error base and stable machine-readable error codes.
 - Add focused error types for timeout, closed target, strict locator violations, actionability, navigation, and protocol failures.
 - Preserve original causes and attach relevant structured metadata when available: operation, locator, page URL, elapsed time, target/session identifiers, CDP method, and last actionability state.
 - Migrate existing errors incrementally without breaking existing message-based consumers unnecessarily.
 
-### A4. Alpha exit criteria
+### A4. Alpha exit criteria — final acceptance pending
 - Complete the unchecked Stage 3 reliability and release gates in `docs/RELIABILITY_HARDENING.md`, or explicitly document and accept any deferred risk.
 - Require full CI success and the documented consecutive clean-run evidence on the current `develop` head.
 - Verify package contents, clean consumer installation, release workflow safeguards, and known limitations.

@@ -17,9 +17,7 @@ AutoNava is an experimental, open-source browser automation engine developed ind
 
 ## Status
 
-**Pre-release candidate: 0.5.0-alpha.1.** Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
-
-The current source is available from GitHub. The npm package has **not yet been published**.
+**Published pre-release: 0.5.0-alpha.1.** A newer source candidate, `0.5.0-alpha.2`, is being prepared with additional lifecycle, locator, error and release hardening. The current `develop` source is ahead of the published package. Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
 
 ## Capabilities in this alpha
 
@@ -35,13 +33,15 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Wait for main-frame document navigation and same-document SPA route changes.
 - Create, list, switch between and close Chromium tabs through native CDP targets.
 
-## Install from npm (after first publication)
+## Install from npm
 
-AutoNava is not yet published to the npm registry. After the first public alpha release, install it with:
+The currently indexed public package is `autonava-core@0.5.0-alpha.1`. Install that exact published version with:
 
 ```bash
-npm install autonava-core@alpha
+npm install autonava-core@0.5.0-alpha.1
 ```
+
+The reliability changes on `develop` are being prepared for `0.5.0-alpha.2`; they are not in the published `alpha.1` package yet. Verify the registry version and dist-tags with `npm view autonava-core versions --json` and `npm view autonava-core dist-tags --json` before selecting a release.
 
 AutoNava requires Node.js 22 or newer and a local Chromium installation. See [NPM_PUBLISHING.md](NPM_PUBLISHING.md) for publishing status, installation verification and release instructions.
 
@@ -85,7 +85,7 @@ try {
 }
 ```
 
-Once the package is published, the package import will be:
+The package import is:
 
 ```ts
 import { AutoNavaBrowser } from 'autonava-core';
@@ -169,12 +169,12 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 
 ## CI verification
 
-Every push to `main` and pull request targeting `main` runs:
-- TypeScript compilation.
-- Chromium recorder smoke tests.
-- JSON workflow replay and native form-submit smoke tests.
-- Navigation-event correlation and cross-platform keyboard modifier tests.
-- DOM capture and wait-condition smoke tests, tab management and popup lifecycle regressions.
+Every push to `main` or `develop`, and pull request targeting `main`, `develop` or `stage3/**`, runs:
+- TypeScript compilation and Chromium executable validation.
+- Recorder, replay, navigation, tab and popup lifecycle regression tests.
+- Execution-context recovery, external target-detach and atomic page-activation tests.
+- Locator actionability, typed-error and release-workflow integrity tests.
+- Clean consumer installation and npm package packing.
 
 See [GitHub Actions](https://github.com/autonava/autonava/actions).
 

@@ -4,6 +4,8 @@ All notable AutoNava changes are documented here.
 
 ## [Unreleased]
 
+## [0.5.0-alpha.2] - 2026-12-22
+
 ### Added
 - Stable typed AutoNava errors with machine-readable codes and diagnostic metadata.
 - Bounded actionability readiness waits and per-action timeout options for click, type and clear.
@@ -23,9 +25,10 @@ All notable AutoNava changes are documented here.
 
 ### Tests
 - Cover typed error codes, causes and diagnostic metadata.
-- Cover delayed actionability readiness, moving geometry, overlay interception, stale-node replacement and closed Shadow DOM boundaries.
+- Cover delayed actionability readiness, moving geometry, overlay and sticky-header interception, stale-node replacement and closed Shadow DOM boundaries.
 - Cover Windows Chrome path discovery and environment variable precedence.
-- Cover document/SPA navigation, browser tab lifecycle and popup detection.
+- Cover document/SPA navigation, browser tab lifecycle, popup detection, external target detach and failure-safe page activation.
+- Cover immutable CI action pins, sanitized failure artifacts, reviewed release tags and clean consumer package installation.
 
 ## [0.5.0-alpha.1] - 2026-12-15
 
@@ -44,4 +47,4 @@ All notable AutoNava changes are documented here.
 - This is an experimental alpha, not a stable release.
 - Chromium is the only supported browser in this release.
 - Firefox, Safari, recursive iframe automation, closed Shadow DOM and production-grade accessibility-name computation are not implemented.
-- The npm package has not yet been published.
+- The initial public npm package is `0.5.0-alpha.1`; this release contains the subsequent reliability hardening.

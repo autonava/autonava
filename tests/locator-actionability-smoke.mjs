@@ -44,6 +44,41 @@ try {
   // An overlay that clears shortly after the click is armed must be retried only before dispatch.
   await browser.evaluate("(() => { const overlay=document.createElement('div'); overlay.id='temporary-overlay'; Object.assign(overlay.style,{position:'fixed',inset:'0',zIndex:'9999',background:'rgba(0,0,0,.01)'}); document.body.append(overlay); setTimeout(() => overlay.remove(), 120); })()");
   await browser.click({ type: 'id', value: 'visible' }, { timeoutMs: 1500 });
+
+  // A sticky header occupying the click point must be treated as an interceptor.
+  await browser.evaluate(`(() => {
+    const container = document.createElement('div');
+    container.id = 'sticky-container';
+    Object.assign(container.style, { height: '200px', overflow: 'auto', position: 'relative' });
+    const header = document.createElement('header');
+    header.id = 'sticky-header';
+    Object.assign(header.style, { position: 'sticky', top: '0', height: '150px', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
+    const spacer = document.createElement('div');
+    spacer.id = 'sticky-spacer';
+    spacer.style.height = '800px';
+    const target = document.createElement('button');
+    target.id = 'sticky-covered';
+    target.textContent = 'Under sticky header';
+    const trailingSpace = document.createElement('div');
+    trailingSpace.style.height = '800px';
+    container.append(header, spacer, target, trailingSpace);
+    document.body.append(container);
+  })()`);
+  const stickyDiagnostics = await browser.evaluate(`(() => {
+    const header = document.querySelector('#sticky-header');
+    const target = document.querySelector('#sticky-covered');
+    const h = header.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    const x = t.left + t.width / 2, y = t.top + t.height / 2;
+    return { header: { top: h.top, bottom: h.bottom }, target: { top: t.top, bottom: t.bottom, centerY: y }, hit: document.elementFromPoint(x, y)?.id, scrollTop: document.querySelector('#sticky-container').scrollTop };
+  })()`);
+  console.log('Sticky header hit-test diagnostics:', JSON.stringify(stickyDiagnostics));
+  await assert.rejects(
+    browser.click({ type: 'id', value: 'sticky-covered' }, { timeoutMs: 150 }),
+    /Timed out.*obscured/i
+  );
+  await browser.evaluate("document.querySelector('#sticky-container')?.remove()");
+
   // Native typing inserts at the current caret; place it at the end for this append assertion.
   await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
   await browser.type({ type: 'id', value: 'editable' }, ' after');

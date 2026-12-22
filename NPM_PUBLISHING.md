@@ -1,28 +1,31 @@
 # Publishing AutoNava to npm
 
-This guide covers the first public alpha publication and the secure, repeatable publishing process for later releases.
+This guide records the existing public Alpha package and the secure, repeatable publishing process for the next prerelease.
 
 ## Current package status
 
 - Package name: `autonava-core` (unscoped npm package)
-- Current package version: `0.5.0-alpha.1`
+- Last indexed public version: `0.5.0-alpha.1`
+- Next repository candidate: `0.5.0-alpha.2`
 - GitHub repository: https://github.com/autonava/autonava
-- npm status: not published yet
+- npm package page: https://www.npmjs.com/package/autonava-core
 
-The package name is globally shared on npm. Check that it is available and that no unrelated package already owns it before attempting the first publish:
+A public package index currently lists `autonava-core@0.5.0-alpha.1` as published. Verify the official registry state and dist-tags before release work:
 
 ```bash
-npm view autonava-core name
+npm view autonava-core versions --json
+npm view autonava-core dist-tags --json
+npm view autonava-core@0.5.0-alpha.1 version
 ```
 
-If npm returns package metadata, inspect it carefully before proceeding. A not-found response means no package is currently returned for that name, but the registry's publish operation is the final availability check. Do not change the package name after the first successful publish.
+The `develop` source includes reliability changes beyond the published `alpha.1` tarball. The next release candidate is `0.5.0-alpha.2`; never attempt to republish an existing version.
 
-## 1. Prepare an npm maintainer account
+## 1. Verify npm maintainer access
 
-1. Sign in or create the npm account that will own the first publication.
-2. Verify the account email.
-3. Enable two-factor authentication for account writes. Prefer interactive 2FA for the first publish; never paste an npm password, one-time code or access token into GitHub issues, source files or chat.
-4. Make sure the account is the intended long-term owner of the AutoNava package.
+1. Sign in to the npm account that owns `autonava-core`.
+2. Verify the account email and confirm `npm whoami` reports the intended maintainer.
+3. Keep two-factor authentication enabled for account writes. Never paste an npm password, one-time code or access token into GitHub issues, source files or chat.
+4. Confirm the account can view package settings and configure a trusted publisher.
 
 Verify the CLI is logged in:
 
@@ -31,7 +34,7 @@ npm login
 npm whoami
 ```
 
-npm requires 2FA or an appropriately configured granular access token to publish. Interactive 2FA is the recommended option for the initial human-driven publication.
+Use the npm account to manage package ownership and trusted-publisher settings. The release workflow publishes through GitHub OIDC; do not add a long-lived npm write token to GitHub secrets.
 
 ## 2. Verify the release candidate locally
 
@@ -60,32 +63,24 @@ The tarball can be installed into a separate test project before publishing:
 mkdir ../autonava-consumer-check
 cd ../autonava-consumer-check
 npm init -y
-npm install ../autonava/autonava-core-0.5.0-alpha.1.tgz
+npm install ../autonava/autonava-core-0.5.0-alpha.2.tgz
 ```
 
 Use the actual tarball path and filename produced by `npm pack`.
 
-## 3. Publish the first alpha version
+## 3. Publish the next alpha version
 
-The first version must be published by an authorised npm maintainer. Return to the AutoNava repository root and run:
+The next candidate is `0.5.0-alpha.2`. Do not publish it from a local checkout or reuse `0.5.0-alpha.1`. Merge the reviewed release changes to `main`, verify the npm trusted publisher is configured, then push the matching tag `v0.5.0-alpha.2`. The repository's `publish.yml` workflow performs the build, Chromium tests, package inspection and OIDC-backed publication.
 
-```bash
-npm publish --tag alpha
-```
-
-AutoNava currently uses the unscoped name `autonava-core`; unscoped npm packages are public by default, so `--access public` is not required. The `alpha` tag keeps this prerelease separate from the default `latest` tag.
-
-Verify the publication:
+The workflow derives the npm dist-tag from the prerelease identifier (`alpha` for `0.5.0-alpha.2`), keeping it separate from the default `latest` tag. After the workflow succeeds, verify:
 
 ```bash
 npm view autonava-core version
-npm view autonava-core dist-tags
-npm view autonava-core@alpha version
+npm view autonava-core dist-tags --json
+npm view autonava-core@0.5.0-alpha.2 version
 ```
 
-The public package page will be:
-
-https://www.npmjs.com/package/autonava-core
+The public package page is https://www.npmjs.com/package/autonava-core.
 
 ## 4. Verify installation as an ordinary user
 
@@ -95,7 +90,7 @@ Test from a brand-new project, not from the AutoNava source checkout:
 mkdir autonava-user-test
 cd autonava-user-test
 npm init -y
-npm install autonava-core@alpha
+npm install autonava-core@0.5.0-alpha.2
 ```
 
 Create a small `smoke.mjs` file:
@@ -121,9 +116,9 @@ node smoke.mjs
 
 The user must have Node.js 22+ and a local Chromium installation. AutoNava does not download or bundle Chromium for the user.
 
-## 5. Set up secure publishing for future releases
+## 5. Verify secure publishing configuration
 
-After the first package has been created on npm:
+The package already exists on npm. Confirm the following trusted-publisher configuration is present; if it is not, configure it before creating the next release:
 
 1. Open the `autonava-core` package on npmjs.com.
 2. Go to **Settings → Trusted Publisher**.
@@ -138,7 +133,7 @@ The repository contains `.github/workflows/publish.yml`. It runs only when a `v*
 
 For npm trusted publishing, the workflow uses GitHub's `id-token: write` permission, a GitHub-hosted runner, Node 22 and npm CLI 11.5.1 (pinned). GitHub Actions dependencies in both workflows are pinned to immutable commit SHAs. npm automatically creates provenance attestations when the trusted-publishing conditions are met.
 
-Do not configure the npm trusted publisher until the first publication exists. Complete its first trusted publish within the configuration's validity window shown by npm.
+Because the initial package publication already exists, trusted publishing can be configured now. Complete the first trusted publish within the configuration's validity window shown by npm.
 
 ## 6. Publish subsequent versions
 
@@ -150,14 +145,14 @@ Every npm version is immutable. Before each release:
 4. Create a Git tag whose version exactly matches `package.json`, with a leading `v`.
 5. Push the tag to GitHub.
 
-For example, after the initial `0.5.0-alpha.1` publish, the next alpha could be `0.5.0-alpha.2`:
+For example, after `0.5.0-alpha.2`, the next alpha could be `0.5.0-alpha.3`:
 
 ```bash
 git checkout main
 git pull
-# Update package.json and CHANGELOG.md to 0.5.0-alpha.2, then commit and merge.
-git tag v0.5.0-alpha.2
-git push origin v0.5.0-alpha.2
+# Update package.json and CHANGELOG.md to 0.5.0-alpha.3, then commit and merge.
+git tag v0.5.0-alpha.3
+git push origin v0.5.0-alpha.3
 ```
 
 The publishing workflow derives the npm dist-tag from the prerelease identifier: `alpha`, `beta`, `rc`, or `latest` for a stable version. Review the GitHub Actions run and verify the resulting npm version and dist-tag after each publication. The release workflow fails closed if the tag is not on `main` or the merged release PR lacks a final-head approval.
@@ -166,7 +161,7 @@ The publishing workflow derives the npm dist-tag from the prerelease identifier:
 
 After the alpha has been published, share these:
 
-- npm install command: `npm install autonava-core@alpha`
+- npm install command: `npm install autonava-core@0.5.0-alpha.2` (after the release workflow succeeds)
 - npm package page: https://www.npmjs.com/package/autonava-core
 - source code and issues: https://github.com/autonava/autonava
 - project website: https://autonava.in
