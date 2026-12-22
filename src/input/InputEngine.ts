@@ -278,7 +278,17 @@ export class InputEngine {
   }
 
   private async focus(locator: Locator): Promise<void> {
-    const expression = `(() => { const e=${deepResolveExpression(locator)}; e.focus(); })()`;
-    await this.cdp.send('Runtime.evaluate', { expression }, this.sessionId);
+    const expression = `(() => {
+      const e=${deepResolveExpression(locator)};
+      if (!e.isConnected) throw new Error('Element is detached from the document');
+      e.focus();
+      const root = e.getRootNode();
+      const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+      if (active !== e && !(active && e.contains(active))) throw new Error('Element could not receive focus');
+    })()`;
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression }, this.sessionId);
+    if (result?.exceptionDetails) {
+      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Unable to focus the target element');
+    }
   }
 }
