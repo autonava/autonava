@@ -2,8 +2,8 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `8dfa05389a515d66e62037d4b5e6456094c3ad69`.
-**Latest verified CI:** Run [#184](https://github.com/autonava/autonava/actions/runs/50950476336) passed on this commit.
+**Current baseline:** `develop` at `1e7696c8f169ba7627a8422fd179a013d8ba9ca5`.
+**Latest verified CI:** Run [#186](https://github.com/autonava/autonava/actions/runs/50951622257) passed on this commit.
 **Status:** Stage 3 is not yet declared complete. This tracker distinguishes implemented coverage from final release gates.
 
 ## Architecture guardrail
@@ -43,12 +43,16 @@ AutoNava remains an independent TypeScript browser automation framework built on
 
 **Exit gate:** Every supported locator/action contract has positive, negative, and ambiguity coverage, with unsupported behavior documented.
 
+### Alpha API error contract
+- [x] Public typed error classes expose stable machine-readable codes for timeout, browser/target closed, strict locator, actionability, navigation, protocol, evaluation and validation failures (PR #33).
+- [x] Errors preserve causes and structured diagnostic metadata; typed-error tests run in CI without recording typed input values.
+
 ### 3.5 CI and release integrity
 - [x] CI builds TypeScript and runs the Chromium regression suites.
 - [x] CI validates a clean consumer installation from the packed npm tarball.
 - [x] CI verifies package contents and public API import.
-- [ ] Review action pinning and failure-artifact redaction against the current workflow.
-- [ ] Verify release publishing is isolated from ordinary CI and cannot run for unreviewed pull requests.
+- [x] Pin every GitHub Action to an immutable commit SHA and restrict failure artifacts to the local synthetic replay report (PR #34; CI validation pending).
+- [x] Verify release publishing is tag-only, requires a commit on `main` and an independently approved merged PR, and uses npm OIDC trusted publishing (PR #34; CI validation pending).
 
 **Exit gate:** Full CI and clean-consumer package validation pass; release workflow safeguards are reviewed.
 
@@ -58,16 +62,16 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
 2. Full CI passes on the current `develop` head.
-3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **5 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), and [#184](https://github.com/autonava/autonava/actions/runs/50950476336) passed on their respective develop commits.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **6 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), [#184](https://github.com/autonava/autonava/actions/runs/50950476336), and [#186](https://github.com/autonava/autonava/actions/runs/50951622257) passed on their respective develop commits.
 4. No known blocker or critical/high-severity reliability defect remains open.
 5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
 6. Maintainer explicitly approves the Stage 3 exit.
 
 ## Next execution order
 
-1. Complete the Alpha typed-error contract and validate stable codes/metadata across public failure paths.
-2. Review the CI workflow for immutable action pinning, safe failure artifacts, and publishing isolation.
-3. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
+1. Complete CI and release-integrity PR #34 with a green full Chromium run.
+2. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
+3. Review open issues, known limitations, package contents, release notes and Alpha acceptance criteria.
 4. Resolve remaining release blockers, document known limitations, and request Stage 3 exit approval.
 5. Only after approval, freeze Alpha scope and prepare the prerelease.
 
