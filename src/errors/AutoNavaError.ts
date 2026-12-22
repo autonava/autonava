@@ -17,6 +17,7 @@ export interface AutoNavaErrorDetails {
   timeoutMs?: number;
   targetId?: string;
   sessionId?: string;
+  generation?: number;
   cdpMethod?: string;
   lastActionabilityState?: string;
   actionabilityReason?: string;

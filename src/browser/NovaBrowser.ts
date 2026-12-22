@@ -8,6 +8,7 @@ import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHeali
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
+import { PageSession } from './PageSession.js';
 
 const MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS = 5;
 import { AutoNavaBrowserClosedError, AutoNavaEvaluationError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaStrictLocatorError, AutoNavaTargetClosedError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
@@ -48,11 +49,17 @@ export interface PopupWaitOptions {
 export class NovaBrowser {
   private readonly launcher = new ChromiumLauncher();
   private readonly cdp = new CdpClient();
-  private sessionId!: string;
-  private targetId!: string;
-  private contextId!: number;
-  private mainFrameId!: string;
-  private mainFrameLoaderId?: string;
+  private readonly pageSession = new PageSession();
+  private get sessionId(): string { return this.pageSession.sessionId!; }
+  private set sessionId(value: string) { this.pageSession.sessionId = value; }
+  private get targetId(): string { return this.pageSession.targetId!; }
+  private set targetId(value: string) { this.pageSession.targetId = value; }
+  private get contextId(): number { return this.pageSession.contextId!; }
+  private set contextId(value: number) { this.pageSession.contextId = value; }
+  private get mainFrameId(): string { return this.pageSession.mainFrameId!; }
+  private set mainFrameId(value: string) { this.pageSession.mainFrameId = value; }
+  private get mainFrameLoaderId(): string | undefined { return this.pageSession.mainFrameLoaderId; }
+  private set mainFrameLoaderId(value: string | undefined) { this.pageSession.mainFrameLoaderId = value; }
   private locators!: LocatorEngine;
   private input!: InputEngine;
   private domCapture!: DOMCaptureEngine;
@@ -64,7 +71,7 @@ export class NovaBrowser {
   private pageOperationsIdleWaiters: Array<() => void> = [];
   private pageTransitionActive = false;
   private pageTransitionWaiters: Array<() => void> = [];
-  private pageGeneration = 0;
+  private get pageGeneration(): number { return this.pageSession.generation; }
   private pageGenerationWaiters = new Set<() => void>();
   private closed = false;
   private executionContextInvalidated = false;
@@ -277,8 +284,8 @@ export class NovaBrowser {
 
   private assertPageUnchanged(sessionId: string, targetId: string): void {
     if (this.activeTargetClosedError) throw this.activeTargetClosedError;
-    if (this.sessionId !== sessionId || this.targetId !== targetId) {
-      throw new AutoNavaNavigationError('The active browser page changed while the operation was in progress', { details: { operation: 'pageOperation', targetId, sessionId } });
+    if (!this.pageSession.matches(sessionId, targetId)) {
+      throw new AutoNavaNavigationError('The active browser page changed while the operation was in progress', { details: { operation: 'pageOperation', targetId, sessionId, generation: this.pageSession.generation } });
     }
   }
 
@@ -332,13 +339,14 @@ export class NovaBrowser {
       // tabs, particularly in Chromium's newer headless mode.
       await this.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined);
 
-      this.sessionId = nextSessionId;
-      this.targetId = targetId;
-      this.pageGeneration += 1;
+      this.pageSession.activate({
+        sessionId: nextSessionId,
+        targetId,
+        contextId: context.contextId,
+        mainFrameId: context.frameId,
+        mainFrameLoaderId: context.loaderId
+      });
       for (const notify of this.pageGenerationWaiters) notify();
-      this.mainFrameId = context.frameId;
-      this.mainFrameLoaderId = context.loaderId;
-      this.contextId = context.contextId;
       this.recorder = undefined;
       this.initializeEngines();
 
