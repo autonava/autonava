@@ -298,6 +298,7 @@ async function createInputTransitionFixture() {
   const attachStarted = new Promise(resolve => { notifyAttachStarted = resolve; });
   const attachGate = new Promise(resolve => { releaseAttach = resolve; });
   let inputCalls = 0;
+  let transportClosed = false;
   const fakeCdp = {
     async send(method, params = {}, sessionId) {
       commands.push({ method, params, sessionId });
@@ -323,7 +324,7 @@ async function createInputTransitionFixture() {
       return {};
     },
     on() { return () => {}; },
-    async close() {}
+    async close() { transportClosed = true; }
   };
   Object.defineProperty(fixture, 'cdp', { value: fakeCdp });
   fixture.sessionId = 'transition-session-a';
@@ -346,6 +347,7 @@ async function createInputTransitionFixture() {
   return {
     fixture, commands, inputStarted, releaseInput: () => releaseInput(),
     inputCalls: () => inputCalls,
+    transportClosed: () => transportClosed,
     blockNextAttach: () => { blockAttach = true; },
     attachStarted,
     releaseAttach: () => releaseAttach()
@@ -404,6 +406,23 @@ async function createInputTransitionFixture() {
   race.releaseInput();
   await click;
   assert.equal(race.fixture.activePageId(), 'transition-page-b');
+  await race.fixture.close();
+}
+
+
+{
+  const race = await createInputTransitionFixture();
+  const click = race.fixture.click({ type: 'id', value: 'input-before-shutdown' });
+  await race.inputStarted;
+  const shutdown = race.fixture.close();
+  await waitForCondition(() => race.fixture.pageTransitionActive,
+    'close() did not acquire the transition lock');
+  assert.equal(race.transportClosed(), false,
+    'browser shutdown must wait until the active input sequence has settled');
+  race.releaseInput();
+  await click;
+  await shutdown;
+  assert.equal(race.transportClosed(), true);
   await race.fixture.close();
 }
 
