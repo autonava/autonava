@@ -1,7 +1,7 @@
 import { ChromiumLauncher, type ChromiumLaunchOptions } from './ChromiumLauncher.js';
 import { CdpClient } from '../cdp/CdpClient.js';
 import { LocatorEngine, type Locator, type LocatorFallbackCandidate, type LocatorResolution } from '../dom/LocatorEngine.js';
-import { InputEngine } from '../input/InputEngine.js';
+import { InputEngine, type ActionOptions } from '../input/InputEngine.js';
 import { DOMCaptureEngine, type CaptureOptions, type ElementCapture } from '../dom/DOMCaptureEngine.js';
 import { LocatorReviewEngine, type LocatorReviewReport } from '../dom/LocatorReviewEngine.js';
 import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHealingResult, type LocatorHealingSnapshot } from '../dom/LocatorSelfHealingEngine.js';
@@ -939,14 +939,14 @@ export class NovaBrowser {
     });
   }
 
-  async click(locator: Locator): Promise<void> {
-    await this.runInputAction(() => this.input.click(locator));
+  async click(locator: Locator, options: ActionOptions = {}): Promise<void> {
+    await this.runInputAction(() => this.input.click(locator, options));
   }
-  async type(locator: Locator, value: string): Promise<void> {
-    await this.runInputAction(() => this.input.type(locator, value));
+  async type(locator: Locator, value: string, options: ActionOptions = {}): Promise<void> {
+    await this.runInputAction(() => this.input.type(locator, value, options));
   }
-  async clear(locator: Locator): Promise<void> {
-    await this.runInputAction(() => this.input.clear(locator));
+  async clear(locator: Locator, options: ActionOptions = {}): Promise<void> {
+    await this.runInputAction(() => this.input.clear(locator, options));
   }
   async submit(locator: Locator): Promise<void> {
     await this.runInputAction(() => this.input.submit(locator));
