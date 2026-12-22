@@ -67,6 +67,7 @@ export class NovaBrowser {
   private executionContextInvalidationVersion = 0;
   private executionContextRecovery?: Promise<void>;
   private pageContextListeners: Array<() => void> = [];
+  private activeTargetClosedError?: AutoNavaTargetClosedError;
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
     const browser = new NovaBrowser();
@@ -106,7 +107,17 @@ export class NovaBrowser {
     this.clearPageContextListeners();
     this.executionContextInvalidated = false;
     const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const frameId = this.mainFrameId;
+    this.activeTargetClosedError = undefined;
+    this.pageContextListeners.push(this.cdp.on('Target.detachedFromTarget', params => {
+      if (params.sessionId === sessionId && this.sessionId === sessionId) {
+        this.activeTargetClosedError = new AutoNavaTargetClosedError(
+          `Active browser page ${targetId ?? '<unknown>'} was detached`,
+          { details: { operation: 'activePage', targetId, sessionId } }
+        );
+      }
+    }));
     this.pageContextListeners.push(this.cdp.on('Runtime.executionContextsCleared', (_params, eventSessionId) => {
       if (eventSessionId === sessionId) this.invalidateExecutionContext(sessionId);
     }));
@@ -164,6 +175,7 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new AutoNavaBrowserClosedError();
+    if (this.activeTargetClosedError) throw this.activeTargetClosedError;
     if (!this.sessionId || !this.targetId || !this.contextId) throw new AutoNavaTargetClosedError('No active browser page is ready');
     await this.ensureExecutionContext();
   }
@@ -173,11 +185,18 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new AutoNavaBrowserClosedError();
+    if (this.activeTargetClosedError) throw this.activeTargetClosedError;
     if (!this.sessionId || !this.targetId || !this.contextId) throw new AutoNavaTargetClosedError('No active browser page is ready');
     this.activePageOperations += 1;
     try {
       await this.ensureExecutionContext();
-      return await operation();
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      const result = await operation();
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      return result;
+    } catch (error) {
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      throw error;
     } finally {
       this.activePageOperations -= 1;
       if (this.activePageOperations === 0) {
@@ -191,11 +210,18 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new AutoNavaBrowserClosedError();
+    if (this.activeTargetClosedError) throw this.activeTargetClosedError;
     if (!this.sessionId || !this.targetId || !this.contextId) throw new AutoNavaTargetClosedError('No active browser page is ready');
     this.activeInputActions += 1;
     try {
       await this.ensureExecutionContext();
-      return await action();
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      const result = await action();
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      return result;
+    } catch (error) {
+      if (this.activeTargetClosedError) throw this.activeTargetClosedError;
+      throw error;
     } finally {
       this.activeInputActions -= 1;
       if (this.activeInputActions === 0) {
@@ -235,6 +261,7 @@ export class NovaBrowser {
   }
 
   private assertPageUnchanged(sessionId: string, targetId: string): void {
+    if (this.activeTargetClosedError) throw this.activeTargetClosedError;
     if (this.sessionId !== sessionId || this.targetId !== targetId) {
       throw new AutoNavaNavigationError('The active browser page changed while the operation was in progress', { details: { operation: 'pageOperation', targetId, sessionId } });
     }

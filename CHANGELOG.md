@@ -14,6 +14,7 @@ All notable AutoNava changes are documented here.
 
 ### Fixed
 - Recover invalidated execution contexts after navigation and reload; serialize concurrent recovery and clean page-context listeners on shutdown.
+- Detect externally detached active targets, reject in-flight and subsequent page/input operations with a typed target-closed error, and allow switching to another live page.
 - Preserve the previous active page session when destination tab activation fails during initialization.
 - Retry transient locator readiness conditions only before action dispatch; never replay a potentially dispatched click.
 - Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
