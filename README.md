@@ -169,7 +169,7 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 
 ## CI verification
 
-Every push to `main` and pull request targeting `main` runs:
+Every push to `main` or `develop`, and pull request targeting `main`, `develop` or `stage3/**`, runs:
 - TypeScript compilation and Chromium executable validation.
 - Recorder, replay, navigation, tab and popup lifecycle regression tests.
 - Execution-context recovery, external target-detach and atomic page-activation tests.
