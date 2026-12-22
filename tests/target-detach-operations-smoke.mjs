@@ -38,7 +38,7 @@ class DetachCdp {
     return {};
   }
 
-  close() {}
+  async close() {}
 }
 
 function createBrowser(cdp, sessionId, targetId) {
