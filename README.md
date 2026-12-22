@@ -17,7 +17,7 @@ AutoNava is an experimental, open-source browser automation engine developed ind
 
 ## Status
 
-**Published pre-release: 0.5.0-alpha.1.** A newer source candidate, `0.5.0-alpha.2`, is being prepared with additional lifecycle, locator, error and release hardening. The current `develop` source is ahead of the published package. Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
+**Latest published pre-release: 0.5.0-alpha.1.** The `0.5.0-alpha.2` source candidate, including additional lifecycle, locator, error and release hardening, is merged into `main`; npm publication is pending the independent release approval and trusted-publisher workflow. Until that workflow succeeds, install the published `alpha.1` package. Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
 
 ## Capabilities in this alpha
 
@@ -41,7 +41,7 @@ The currently indexed public package is `autonava-core@0.5.0-alpha.1`. Install t
 npm install autonava-core@0.5.0-alpha.1
 ```
 
-The reliability changes on `develop` are being prepared for `0.5.0-alpha.2`; they are not in the published `alpha.1` package yet. Verify the registry version and dist-tags with `npm view autonava-core versions --json` and `npm view autonava-core dist-tags --json` before selecting a release.
+The `0.5.0-alpha.2` source is merged into `main` but is not published to npm yet. It is not installable from the public registry until the release workflow completes successfully. Verify the registry version and dist-tags with `npm view autonava-core versions --json` and `npm view autonava-core dist-tags --json` before selecting a release.
 
 AutoNava requires Node.js 22 or newer and a local Chromium installation. See [NPM_PUBLISHING.md](NPM_PUBLISHING.md) for publishing status, installation verification and release instructions.
 
