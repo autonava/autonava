@@ -57,6 +57,8 @@ export class NovaBrowser {
   private popupWaiterActive = false;
   private activeInputActions = 0;
   private inputIdleWaiters: Array<() => void> = [];
+  private pageTransitionActive = false;
+  private pageTransitionWaiters: Array<() => void> = [];
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
     const browser = new NovaBrowser();
@@ -94,6 +96,11 @@ export class NovaBrowser {
    * Input.dispatchMouseEvent is still in flight can interrupt the click.
    */
   private async runInputAction<T>(action: () => Promise<T>): Promise<T> {
+    // Do not start a new input sequence while a page/session transition is
+    // detaching or replacing the active CDP target.
+    while (this.pageTransitionActive) {
+      await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
+    }
     this.activeInputActions += 1;
     try {
       return await action();
@@ -108,6 +115,25 @@ export class NovaBrowser {
   private async waitForInputIdle(): Promise<void> {
     if (this.activeInputActions === 0) return;
     await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
+  }
+
+  /**
+   * Serialize page transitions against input actions. The transition lock is
+   * acquired before waiting for existing input to drain, preventing new input
+   * from racing in between the idle check and CDP session detachment.
+   */
+  private async runPageTransition<T>(transition: () => Promise<T>): Promise<T> {
+    while (this.pageTransitionActive) {
+      await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
+    }
+    this.pageTransitionActive = true;
+    try {
+      await this.waitForInputIdle();
+      return await transition();
+    } finally {
+      this.pageTransitionActive = false;
+      for (const resolve of this.pageTransitionWaiters.splice(0)) resolve();
+    }
   }
 
   private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
@@ -128,6 +154,10 @@ export class NovaBrowser {
   }
 
   private async activatePage(targetId: string): Promise<void> {
+    await this.runPageTransition(() => this.activatePageInternal(targetId));
+  }
+
+  private async activatePageInternal(targetId: string): Promise<void> {
     if (this.recorder?.isRecording()) {
       throw new Error('Stop the active recording before switching browser tabs');
     }
@@ -290,23 +320,27 @@ export class NovaBrowser {
 
   /** Create a new tab and make it the active tab controlled by AutoNavaBrowser. */
   async newPage(url = 'about:blank'): Promise<string> {
-    if (this.recorder?.isRecording()) {
-      throw new Error('Stop the active recording before opening another browser tab');
-    }
-    const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url });
-    await this.activatePage(created.targetId);
-    return created.targetId;
+    return this.runPageTransition(async () => {
+      if (this.recorder?.isRecording()) {
+        throw new Error('Stop the active recording before opening another browser tab');
+      }
+      const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url });
+      await this.activatePageInternal(created.targetId);
+      return created.targetId;
+    });
   }
 
   /** Switch the active AutoNava page session to an already-open tab. */
   async switchPage(targetId: string): Promise<void> {
-    if (!targetId.trim()) throw new Error('A non-empty page target ID is required');
-    if (targetId === this.targetId) return;
-    const pages = await this.listPages();
-    if (!pages.some(page => page.targetId === targetId)) {
-      throw new Error(`No open page found for target ID: ${targetId}`);
-    }
-    await this.activatePage(targetId);
+    await this.runPageTransition(async () => {
+      if (!targetId.trim()) throw new Error('A non-empty page target ID is required');
+      if (targetId === this.targetId) return;
+      const pages = await this.listPages();
+      if (!pages.some(page => page.targetId === targetId)) {
+        throw new Error(`No open page found for target ID: ${targetId}`);
+      }
+      await this.activatePageInternal(targetId);
+    });
   }
 
   /**
@@ -314,6 +348,10 @@ export class NovaBrowser {
    * a replacement blank tab so the browser instance remains usable.
    */
   async closePage(targetId = this.targetId): Promise<void> {
+    await this.runPageTransition(() => this.closePageInternal(targetId));
+  }
+
+  private async closePageInternal(targetId = this.targetId): Promise<void> {
     if (!targetId) throw new Error('No active page to close');
     if (targetId === this.targetId && this.recorder?.isRecording()) {
       throw new Error('Stop the active recording before closing its browser tab');
@@ -348,7 +386,7 @@ export class NovaBrowser {
     // closed page (the natural "go back" target), then any other open tab.
     const remaining = pages.filter(page => page.targetId !== targetId);
     const nextPage = remaining.find(page => page.targetId === closingPage?.openerId) ?? remaining[0];
-    await this.activatePage(nextPage?.targetId ?? replacement!.targetId);
+    await this.activatePageInternal(nextPage?.targetId ?? replacement!.targetId);
   }
 
   async open(url: string): Promise<void> {
