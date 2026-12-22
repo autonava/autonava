@@ -25,13 +25,14 @@ try {
   // A popup waiter is bound to its originating page generation. Switching
   // tabs while it waits must reject promptly instead of adopting an unrelated popup.
   const interruptedPopupWait = browser.waitForPopup({ timeoutMs: 5000 });
-  await browser.switchPage(openerId);
-  await assert.rejects(
+  const interruptedPopupRejection = assert.rejects(
     interruptedPopupWait,
     error => error instanceof AutoNavaNavigationError &&
       error.code === 'AUTONAVA_NAVIGATION' &&
       error.details.operation === 'waitForPopup'
   );
+  await browser.switchPage(openerId);
+  await interruptedPopupRejection;
 
   const secondPromise = browser.waitForPopup({ timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'open-popup-two' });
