@@ -18,7 +18,7 @@ npm view autonava-core dist-tags --json
 npm view autonava-core@0.5.0-alpha.1 version
 ```
 
-The `develop` source includes reliability changes beyond the published `alpha.1` tarball. The next release candidate is `0.5.0-alpha.2`; never attempt to republish an existing version.
+The `main` source includes the Alpha 2 reliability changes beyond the published `alpha.1` tarball. The next release candidate is `0.5.0-alpha.2`; it is not published yet, and its matching tag must not be pushed until the release follow-up PR has an independent trusted final-head approval. Never attempt to republish an existing version.
 
 ## 1. Verify npm maintainer access
 
