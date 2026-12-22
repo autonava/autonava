@@ -48,9 +48,28 @@ assert.equal(await browser.evaluate('1 + 1'), 'recovered');
 assert.equal(refreshes, 1, 'the next page operation must refresh an invalidated execution context');
 assert.equal(engineInitializations, 2, 'page-bound engines must be rebuilt once after the initial engine setup');
 
-// Events from an inactive session must not invalidate the current page.
+// Individual context destruction must trigger the same recovery path.
+cdp.emit('Runtime.executionContextDestroyed', { executionContextId: 77 }, 'session-one');
+const beforeConcurrentRecovery = refreshes;
+const concurrentResults = await Promise.all([
+  browser.evaluate('1 + 1'),
+  browser.evaluate('2 + 2')
+]);
+assert.deepEqual(concurrentResults, ['recovered', 'recovered']);
+assert.equal(refreshes, beforeConcurrentRecovery + 1,
+  'concurrent page operations must share one execution-context recovery');
+
+// Stale context IDs and events from inactive sessions must not invalidate the current page.
+cdp.emit('Runtime.executionContextDestroyed', { executionContextId: 12 }, 'session-one');
 cdp.emit('Runtime.executionContextsCleared', {}, 'old-session');
-assert.equal(await browser.evaluate('1 + 1'), 'recovered');
-assert.equal(refreshes, 1, 'stale session events must be ignored');
+await browser.evaluate('1 + 1');
+assert.equal(refreshes, beforeConcurrentRecovery + 1, 'stale context/session events must be ignored');
+
+// Closing the browser must detach all page-context event listeners.
+cdp.close = async () => {};
+Object.defineProperty(browser, 'launcher', { value: { close: async () => {} } });
+await browser.close();
+assert.equal([...cdp.listeners.values()].reduce((total, listeners) => total + listeners.size, 0), 0,
+  'browser shutdown must remove page-context listeners');
 
 console.log('AutoNava execution context recovery smoke tests: PASS');
