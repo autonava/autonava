@@ -684,8 +684,9 @@ export class NovaBrowser {
         throw new AutoNavaNavigationError('The active browser page changed while navigation was in progress', { details: { operation: 'open', targetId, sessionId, url } });
       }
       this.initializeEngines();
-    }
-  
+    });
+  }
+
   /**
    * Wait for a top-level document navigation or a same-document SPA route change.
    * Call this before the action that triggers navigation:
