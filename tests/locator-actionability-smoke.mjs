@@ -47,22 +47,26 @@ try {
 
   // A sticky header occupying the click point must be treated as an interceptor.
   await browser.evaluate(`(() => {
+    const container = document.createElement('div');
+    container.id = 'sticky-container';
+    Object.assign(container.style, { height: '200px', overflow: 'auto', position: 'relative' });
     const header = document.createElement('header');
     header.id = 'sticky-header';
-    Object.assign(header.style, { position: 'sticky', top: '0', height: '65vh', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
+    Object.assign(header.style, { position: 'sticky', top: '0', height: '150px', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
     const spacer = document.createElement('div');
     spacer.id = 'sticky-spacer';
-    spacer.style.height = '1400px';
+    spacer.style.height = '800px';
     const target = document.createElement('button');
     target.id = 'sticky-covered';
     target.textContent = 'Under sticky header';
-    document.body.append(header, spacer, target);
+    container.append(header, spacer, target);
+    document.body.append(container);
   })()`);
   await assert.rejects(
     browser.click({ type: 'id', value: 'sticky-covered' }, { timeoutMs: 150 }),
     /Timed out.*obscured/i
   );
-  await browser.evaluate("document.querySelector('#sticky-header')?.remove(); document.querySelector('#sticky-covered')?.remove(); document.querySelector('#sticky-spacer')?.remove()");
+  await browser.evaluate("document.querySelector('#sticky-container')?.remove()");
 
   // Native typing inserts at the current caret; place it at the end for this append assertion.
   await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
