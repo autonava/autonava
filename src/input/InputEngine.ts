@@ -238,13 +238,13 @@ export class InputEngine {
         selection.addRange(range);
         return true;
       }
-      throw new Error('Target does not support text clearing');
+      throw new AutoNavaActionabilityError('Target does not support text clearing', { details: { operation: 'clear', locator } });
     })()`;
     const selection = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
     if (selection?.exceptionDetails) {
-      throw new Error(selection.exceptionDetails.exception?.description ?? selection.exceptionDetails.text ?? 'Unable to select text for clearing');
+      throw new AutoNavaActionabilityError(selection.exceptionDetails.exception?.description ?? selection.exceptionDetails.text ?? 'Unable to select text for clearing', { details: { operation: 'clear', locator } });
     }
     if (selection?.result?.value === true) {
       await this.cdp.send('Input.dispatchKeyEvent', {
@@ -263,13 +263,13 @@ export class InputEngine {
       if (e instanceof HTMLFormElement) { e.requestSubmit(); return true; }
       if (e instanceof HTMLButtonElement && e.type === 'submit') { e.click(); return true; }
       if (e instanceof HTMLInputElement && (e.type === 'submit' || e.type === 'image')) { e.click(); return true; }
-      throw new Error('Submit locator must resolve to a form or submit control');
+      throw new AutoNavaStrictLocatorError('Submit locator must resolve to a form or submit control', { details: { operation: 'submit', locator } });
     })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
     if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Form submission failed');
+      throw new AutoNavaStrictLocatorError(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Form submission failed', { details: { operation: 'submit', locator } });
     }
   }
 
