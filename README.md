@@ -91,6 +91,17 @@ Once the package is published, the package import will be:
 import { AutoNavaBrowser } from 'autonava-core';
 ```
 
+## Actionability and interaction timeouts
+
+Before clicking, typing or clearing, AutoNava waits for a unique target to be attached, visible, enabled/editable and geometrically stable. Clicks also wait for pointer interception to clear. The default readiness timeout is 3 seconds; override it per action:
+
+```ts
+await browser.click({ type: 'id', value: 'save' }, { timeoutMs: 5000 });
+await browser.type({ type: 'id', value: 'email' }, 'qa@example.com', { timeoutMs: 2000 });
+```
+
+Readiness checks may be retried before an action is dispatched. AutoNava does not automatically replay a click or typing operation after dispatch begins, because the result may be uncertain and replaying could duplicate a side effect.
+
 ## Tab management
 
 AutoNava can manage multiple Chromium tabs. The browser API controls one active tab at a time; switching tabs updates the active CDP session and locator engines.
@@ -152,7 +163,7 @@ See [GitHub Actions](https://github.com/autonava/autonava/actions).
 
 - Chromium only; Firefox and Safari adapters are not implemented.
 - Deep locator support is experimental and limited to open Shadow DOM roots in the current document. Closed roots and recursive iframe automation are not supported.
-- Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
+- Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation. Role/name matching supports common labels, `aria-label` and `aria-labelledby` patterns, but not every naming rule or hidden-reference edge case.
 - Download management, isolated browser contexts and recursive iframe automation are not implemented yet.
 - Popup detection verifies the Chromium opener relationship by default. The opt-in `allowUnverified: true` mode can detect targets without opener metadata (including some `noopener` cases), but may confuse an unrelated concurrently-created page with the popup.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.
