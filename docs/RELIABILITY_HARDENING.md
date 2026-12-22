@@ -37,7 +37,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 
 ### 3.4 Locator and interaction reliability
 - [x] Locator Engine 2.0 regression tests are in CI.
-- [x] Actionability regression tests cover hidden, disabled, read-only, detached, obscured, editable, and supported open Shadow DOM cases.
+- [x] Actionability regression tests cover hidden, disabled, read-only, detached, moving, obscured by overlays/sticky headers, editable, and supported open Shadow DOM cases.
 - [x] Locator Review Agent tests run in CI.
 - [x] Locator Self-Healing Engine tests run in CI.
 - [x] Audit stale-node replacement, ambiguous matches, accessible-name support boundaries, and closed Shadow DOM limitations against the documented public contract; bounded actionability retries and no-replay-after-dispatch are covered (PR #32).
