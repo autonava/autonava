@@ -121,12 +121,20 @@ exec sleep 30
     assert.equal(invalidTimeoutLauncher.userDataDir, undefined);
 
     const missingBinaryLauncher = new ChromiumLauncher();
+    let missingBinaryProfile;
+    const closeMissingBinaryLauncher = missingBinaryLauncher.close.bind(missingBinaryLauncher);
+    missingBinaryLauncher.close = async () => {
+      missingBinaryProfile = missingBinaryLauncher.userDataDir;
+      await closeMissingBinaryLauncher();
+    };
     await assert.rejects(
       () => missingBinaryLauncher.launch({ executablePath: join(fixtureDir, 'missing-chromium'), startupTimeoutMs: 1000 }),
       /Could not start Chromium/
     );
     assert.equal(missingBinaryLauncher.userDataDir, undefined);
     assert.equal(missingBinaryLauncher.process, undefined);
+    assert.ok(missingBinaryProfile);
+    await assert.rejects(() => stat(missingBinaryProfile), { code: 'ENOENT' });
 
     const noPortBrowser = join(fixtureDir, 'fake-chromium-no-port');
     const timeoutPidMarker = join(fixtureDir, 'timeout.pid');
