@@ -16,7 +16,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 - [x] CDP client lifecycle regression suite is part of CI.
 - [x] Cover connection factory failure, connection error, close-before-open, and bounded connection timeout with failed-socket cleanup.
 - [x] Cover command timeout, malformed messages, socket close with pending commands, synchronous send failure, listener exceptions, duplicate responses, and idempotent close notification.
-- [ ] Confirm every pending command settles exactly once and no timers or pending entries leak under repeated/fault-injected stress.
+- [x] Verify pending-command cleanup and exactly-once rejection across 25 repeated post-connect transport-error/reconnect cycles; verify stale close events cannot affect a replacement socket.
 
 **Exit gate:** The listed failure paths are covered by deterministic tests and pass in CI.
 
