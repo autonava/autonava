@@ -83,24 +83,6 @@ export class InputEngine {
     return /Element not found|Deep locator expected one match, found 0|detached from the document|not visible|Element is disabled|obscured by another element|cannot receive pointer events|read-only|geometry is not stable/i.test(error.message);
   }
 
-  private async waitForAttached(locator: Locator, timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    let lastError: Error = new Error('Element not found');
-    while (Date.now() <= deadline) {
-      try {
-        await this.first(locator);
-        return;
-      } catch (error) {
-        lastError = this.errorOf(error);
-        if (!this.isRetryableReadinessError(lastError)) throw lastError;
-      }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
-    }
-    throw new Error(`Timed out waiting for locator attachment after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
-  }
-
   private async scrollIntoView(locator: Locator, timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     let lastError: Error = new Error('Element not found');
