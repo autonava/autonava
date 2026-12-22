@@ -299,6 +299,11 @@ async function createInputTransitionFixture() {
   const attachGate = new Promise(resolve => { releaseAttach = resolve; });
   let inputCalls = 0;
   let transportClosed = false;
+  let blockEvaluate = false;
+  let releaseEvaluate;
+  let notifyEvaluateStarted;
+  const evaluateStarted = new Promise(resolve => { notifyEvaluateStarted = resolve; });
+  const evaluateGate = new Promise(resolve => { releaseEvaluate = resolve; });
   const fakeCdp = {
     async send(method, params = {}, sessionId) {
       commands.push({ method, params, sessionId });
@@ -315,6 +320,14 @@ async function createInputTransitionFixture() {
           await attachGate;
         }
         return { sessionId: 'transition-session-b' };
+      }
+      if (method === 'Runtime.evaluate') {
+        if (blockEvaluate) {
+          blockEvaluate = false;
+          notifyEvaluateStarted();
+          await evaluateGate;
+        }
+        return { result: { value: 1 } };
       }
       if (method === 'Target.closeTarget') return { success: true };
       if (method === 'Page.getFrameTree') {
@@ -350,7 +363,10 @@ async function createInputTransitionFixture() {
     transportClosed: () => transportClosed,
     blockNextAttach: () => { blockAttach = true; },
     attachStarted,
-    releaseAttach: () => releaseAttach()
+    releaseAttach: () => releaseAttach(),
+    blockNextEvaluate: () => { blockEvaluate = true; },
+    evaluateStarted,
+    releaseEvaluate: () => releaseEvaluate()
   };
 }
 
@@ -423,6 +439,58 @@ async function createInputTransitionFixture() {
   await click;
   await shutdown;
   assert.equal(race.transportClosed(), true);
+  await race.fixture.close();
+}
+
+
+// A page transition must wait for an already-running page-bound CDP operation.
+{
+  const race = await createInputTransitionFixture();
+  race.blockNextEvaluate();
+  const evaluating = race.fixture.evaluate('1');
+  await race.evaluateStarted;
+  const switching = race.fixture.switchPage('transition-page-b');
+  await waitForCondition(() => race.fixture.pageTransitionActive,
+    'switchPage did not acquire the transition lock while evaluate was active');
+  assert.equal(race.commands.some(command => command.method === 'Target.detachFromTarget'), false,
+    'switchPage must wait for the active evaluate operation');
+  race.releaseEvaluate();
+  assert.equal(await evaluating, 1);
+  await switching;
+  assert.equal(race.fixture.activePageId(), 'transition-page-b');
+  await race.fixture.close();
+}
+
+// closePage() without an explicit target resolves the active page after queued transitions.
+{
+  const race = await createInputTransitionFixture();
+  race.blockNextAttach();
+  const switching = race.fixture.switchPage('transition-page-b');
+  await race.attachStarted;
+  const closing = race.fixture.closePage();
+  race.releaseAttach();
+  await switching;
+  await closing;
+  assert.ok(race.commands.some(command =>
+    command.method === 'Target.closeTarget' && command.params.targetId === 'transition-page-b'),
+  'closePage() should close the page active when its transition begins');
+  assert.equal(race.fixture.activePageId(), 'transition-page-a');
+  await race.fixture.close();
+}
+
+// A transition queued behind shutdown must reject instead of using the closed CDP transport.
+{
+  const race = await createInputTransitionFixture();
+  const click = race.fixture.click({ type: 'id', value: 'input-before-queued-switch' });
+  await race.inputStarted;
+  const shutdown = race.fixture.close();
+  await waitForCondition(() => race.fixture.pageTransitionActive,
+    'close() did not acquire the transition lock');
+  const queuedSwitch = race.fixture.switchPage('transition-page-b');
+  race.releaseInput();
+  await click;
+  await shutdown;
+  await assert.rejects(queuedSwitch, /AutoNava browser is closed/);
   await race.fixture.close();
 }
 
