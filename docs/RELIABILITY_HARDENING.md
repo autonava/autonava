@@ -53,7 +53,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 - [x] CI validates a clean consumer installation from the packed npm tarball.
 - [x] CI verifies package contents and public API import.
 - [x] Pin every GitHub Action to an immutable commit SHA and restrict failure artifacts to the local synthetic replay report (PR #34; PR CI #188 and post-merge CI #189 passed).
-- [x] Verify release publishing is tag-only, requires a commit on `main` and an independently approved merged PR, and uses npm OIDC trusted publishing (PR #34; CI validation pending).
+- [x] Verify release publishing is tag-only, requires a commit on `main` and an independently approved merged PR, and uses npm OIDC trusted publishing (PR #34; PR CI #188 and post-merge CI #189 passed).
 
 **Exit gate:** Full CI and clean-consumer package validation pass; release workflow safeguards are reviewed.
 
