@@ -6,6 +6,7 @@ export type AutoNavaErrorCode =
   | 'AUTONAVA_ACTIONABILITY'
   | 'AUTONAVA_NAVIGATION'
   | 'AUTONAVA_PROTOCOL'
+  | 'AUTONAVA_EVALUATION'
   | 'AUTONAVA_VALIDATION';
 
 export interface AutoNavaErrorDetails {
@@ -84,5 +85,11 @@ export class AutoNavaProtocolError extends AutoNavaError {
 export class AutoNavaValidationError extends AutoNavaError {
   constructor(message: string, options: AutoNavaErrorOptions = {}) {
     super(message, 'AUTONAVA_VALIDATION', options);
+  }
+}
+
+export class AutoNavaEvaluationError extends AutoNavaError {
+  constructor(message: string, options: AutoNavaErrorOptions = {}) {
+    super(message, 'AUTONAVA_EVALUATION', options);
   }
 }
