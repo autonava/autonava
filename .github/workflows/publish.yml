@@ -50,12 +50,28 @@ jobs:
           PR_AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
           PR_HEAD_SHA="$(jq -r '.head.sha' <<<"$PR_DATA")"
           REVIEWS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews")"
-          APPROVALS="$(jq --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" 'add | [ .[] | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head) | .user.login ] | unique | length' <<<"$REVIEWS")"
+          # A public repository allows outside users to submit reviews. Require
+          # both a trusted repository association and current write-level access.
+          APPROVERS="$(jq -r --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" '
+            add | .[]
+            | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head)
+            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
+            | .user.login
+          ' <<<"$REVIEWS" | sort -u)"
+          APPROVALS=0
+          while IFS= read -r APPROVER; do
+            [[ -z "$APPROVER" ]] && continue
+            PERMISSION="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${APPROVER}/permission" --jq '.permission')"
+            case "$PERMISSION" in
+              admin|maintain|write) APPROVALS=$((APPROVALS + 1)) ;;
+              *) echo "Ignoring approval from $APPROVER without write-level repository permission ($PERMISSION)." ;;
+            esac
+          done <<<"$APPROVERS"
           if [[ "$APPROVALS" -lt 1 ]]; then
-            echo "::error::Refusing to publish: the merged pull request has no approval on its final head commit from someone other than its author."
+            echo "::error::Refusing to publish: no final-head approval from a non-author repository maintainer or write collaborator."
             exit 1
           fi
-          echo "Release source is on main and has $APPROVALS final-commit approval(s)."
+          echo "Release source is on main and has $APPROVALS trusted final-commit approval(s)."
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
