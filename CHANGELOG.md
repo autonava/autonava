@@ -5,17 +5,24 @@ All notable AutoNava changes are documented here.
 ## [Unreleased]
 
 ### Added
+- Stable typed AutoNava errors with machine-readable codes and diagnostic metadata.
+- Bounded actionability readiness waits and per-action timeout options for click, type and clear.
 - Main-frame navigation waiting for document commits, DOM content readiness and load completion.
 - Same-document SPA route change detection for hash and History API navigation.
 - Native Chromium tab listing, creation, switching and closing APIs.
 - Automatic popup detection and optional adoption using Chromium target opener relationships.
 
 ### Fixed
+- Recover invalidated execution contexts after navigation and reload; serialize concurrent recovery and clean page-context listeners on shutdown.
+- Preserve the previous active page session when destination tab activation fails during initialization.
+- Retry transient locator readiness conditions only before action dispatch; never replay a potentially dispatched click.
 - Make URL wait polling deterministic for global and sticky regular expressions without mutating caller-owned expressions.
 - Automatically detect Google Chrome in standard Windows installation locations when no executable path override is configured.
 - Show actionable setup guidance if Chrome is not found on Windows.
 
 ### Tests
+- Cover typed error codes, causes and diagnostic metadata.
+- Cover delayed actionability readiness, moving geometry, overlay interception, stale-node replacement and closed Shadow DOM boundaries.
 - Cover Windows Chrome path discovery and environment variable precedence.
 - Cover document/SPA navigation, browser tab lifecycle and popup detection.
 
