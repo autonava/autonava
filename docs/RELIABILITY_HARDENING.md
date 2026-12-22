@@ -2,8 +2,8 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `7474e6e221e8e4265a6fb6672967540ed6e8e33b`.
-**Latest verified CI:** Run [#133](https://github.com/autonava/autonava/actions/runs/50930701676) passed on this commit.
+**Current baseline:** `develop` at `6844c006ecbe2309ae64f034a936732e61554ecc`.
+**Latest verified CI:** Run [#140](https://github.com/autonava/autonava/actions/runs/50933111851) passed on this commit.
 **Status:** Stage 3 is not yet declared complete. This tracker distinguishes implemented coverage from final release gates.
 
 ## Architecture guardrail
@@ -22,8 +22,8 @@ AutoNava remains an independent TypeScript browser automation framework built on
 
 ### 3.2 Chromium process and profile lifecycle
 - [x] Chromium launcher resolution and browser lifecycle regression suites are part of CI.
-- [ ] Audit explicit cleanup assertions for executable-not-found, startup timeout, early process exit, CDP connection failure, repeated launch/close, and forced shutdown.
-- [ ] Confirm temporary profiles and child processes are cleaned up on every failed startup path.
+- [x] Cover executable-not-found, startup timeout, early process exit, CDP connection failure, repeated launch/close, and SIGTERM-to-SIGKILL forced shutdown.
+- [x] Assert temporary profile and child-process cleanup for missing executable, startup timeout, early exit, CDP connection failure, and forced shutdown.
 
 **Exit gate:** Failure-path tests prove bounded shutdown and cleanup.
 
@@ -58,7 +58,7 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
 2. Full CI passes on the current `develop` head.
-3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **1 of 3** — run #133 passed after PR #24 merged.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **3 of 3** — develop runs [#133](https://github.com/autonava/autonava/actions/runs/50930701676), [#135](https://github.com/autonava/autonava/actions/runs/50931503206), and [#140](https://github.com/autonava/autonava/actions/runs/50933111851) passed on their respective develop commits.
 4. No known blocker or critical/high-severity reliability defect remains open.
 5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
 6. Maintainer explicitly approves the Stage 3 exit.
