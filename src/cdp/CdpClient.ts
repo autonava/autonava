@@ -52,9 +52,24 @@ export class CdpClient {
       socket.addEventListener('error', onError, { once: true });
       socket.addEventListener('close', onClose, { once: true });
     });
-    socket.addEventListener('message', event => this.onMessage(String(event.data)));
-    socket.addEventListener('error', () => this.rejectPending(new Error('CDP WebSocket encountered a connection error')));
+    socket.addEventListener('message', event => {
+      if (this.socket !== socket) return;
+      this.onMessage(String(event.data));
+    });
+    socket.addEventListener('error', () => {
+      if (this.socket !== socket) return;
+      this.socket = undefined;
+      this.notifyDisconnected();
+      this.rejectPending(new Error('CDP WebSocket encountered a connection error'));
+      try {
+        if (socket.readyState < WebSocket.CLOSING) socket.close();
+      } catch {
+        // The failed transport is already detached; closing is best-effort.
+      }
+    });
     socket.addEventListener('close', () => {
+      if (this.socket !== socket) return;
+      this.socket = undefined;
       this.notifyDisconnected();
       this.rejectPending(new Error('CDP connection closed while commands were pending'));
     });
@@ -81,6 +96,7 @@ export class CdpClient {
   async close(): Promise<void> {
     const socket = this.socket;
     if (!socket) return;
+    this.socket = undefined;
     this.notifyDisconnected();
     this.rejectPending(new Error('CDP client closed while commands were pending'));
     if (socket.readyState < WebSocket.CLOSING) { try { socket.close(); } catch { /* Pending commands are already rejected. */ } }
