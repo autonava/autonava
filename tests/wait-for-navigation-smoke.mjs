@@ -31,6 +31,14 @@ try {
   await browser.evaluate("history.pushState({}, '', '#route-change')");
   await sameDocument;
   assert.ok((await browser.url()).endsWith('#route-change'));
+
+  // A reload destroys the prior execution context. The next page operation
+  // must use a freshly-created isolated world and rebuilt page engines.
+  const reload = browser.waitForNavigation({ waitUntil: 'load', timeoutMs: 5000 });
+  await browser.evaluate('location.reload()');
+  await reload;
+  assert.equal(await browser.getText({ type: 'id', value: 'ready' }), 'HTTP navigation completed',
+    'page-bound locators must work after a full document reload');
 } finally {
   await browser.close();
   await new Promise(resolve => server.close(resolve));
