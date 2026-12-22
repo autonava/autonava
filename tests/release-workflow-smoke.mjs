@@ -23,6 +23,30 @@ assert.match(publish, /git merge-base --is-ancestor "\$GITHUB_SHA" FETCH_HEAD/);
 assert.match(publish, /commits\/\$\{GITHUB_SHA\}\/pulls/);
 assert.match(publish, /state == "APPROVED"/);
 assert.match(publish, /\.commit_id == \$head/);
+assert.match(publish, /\.author_association == "OWNER"/);
+assert.match(publish, /\.author_association == "MEMBER"/);
+assert.match(publish, /\.author_association == "COLLABORATOR"/);
+assert.match(publish, /collaborators\/\$\{APPROVER\}\/permission/);
+assert.match(publish, /admin\|maintain\|write/);
+
+// Mirror the release gate's trust requirements: an outside reviewer may
+// approve a public PR, but cannot satisfy the release approval condition.
+function isTrustedFinalHeadApproval(review, author, head, permission) {
+  return review.state === 'APPROVED' && review.user.login !== author &&
+    review.commit_id === head &&
+    ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(review.author_association) &&
+    ['admin', 'maintain', 'write'].includes(permission);
+}
+const outsideApproval = {
+  state: 'APPROVED', user: { login: 'drive-by-user' }, commit_id: 'final-head', author_association: 'NONE'
+};
+assert.equal(isTrustedFinalHeadApproval(outsideApproval, 'release-author', 'final-head', 'read'), false,
+  'an outside approval must never satisfy the release gate');
+const maintainerApproval = {
+  state: 'APPROVED', user: { login: 'trusted-maintainer' }, commit_id: 'final-head', author_association: 'COLLABORATOR'
+};
+assert.equal(isTrustedFinalHeadApproval(maintainerApproval, 'release-author', 'final-head', 'write'), true,
+  'a non-author collaborator with write permission may satisfy the release gate');
 assert.match(publish, /npm@11\.5\.1/);
 assert.match(publish, /id-token: write/);
 assert.match(publish, /npm publish --tag "\$DIST_TAG"/);
