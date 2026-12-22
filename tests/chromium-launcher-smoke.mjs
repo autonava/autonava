@@ -180,7 +180,7 @@ for arg in "$@"; do
     --user-data-dir=*) profile="${arg#*=}" ;;
   esac
 done
-printf '%s' "$" > "${stubbornPidMarker}"
+printf '%s' "$$" > "${stubbornPidMarker}"
 printf '9223\\n/devtools/browser/stubborn\\n' > "$profile/DevToolsActivePort"
 while :; do :; done
 `,
