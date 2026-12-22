@@ -279,11 +279,25 @@ try {
   await popupCloseBrowser.close();
 }
 
-// Page transitions must wait for an in-flight input sequence before
-// detaching its CDP session. The fake transport makes the ordering deterministic.
+// Page transitions must wait for in-flight input and prevent new input from
+// starting until the new CDP session is ready.
+async function waitForCondition(check, message) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (check()) return;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.fail(message);
+}
+
 async function createInputTransitionFixture() {
   const fixture = new AutoNavaBrowser();
   const commands = [];
+  let blockAttach = false;
+  let releaseAttach;
+  let notifyAttachStarted;
+  const attachStarted = new Promise(resolve => { notifyAttachStarted = resolve; });
+  const attachGate = new Promise(resolve => { releaseAttach = resolve; });
+  let inputCalls = 0;
   const fakeCdp = {
     async send(method, params = {}, sessionId) {
       commands.push({ method, params, sessionId });
@@ -293,7 +307,14 @@ async function createInputTransitionFixture() {
           { targetId: 'transition-page-b', type: 'page' }
         ] };
       }
-      if (method === 'Target.attachToTarget') return { sessionId: 'transition-session-b' };
+      if (method === 'Target.attachToTarget') {
+        if (blockAttach) {
+          blockAttach = false;
+          notifyAttachStarted();
+          await attachGate;
+        }
+        return { sessionId: 'transition-session-b' };
+      }
       if (method === 'Target.closeTarget') return { success: true };
       if (method === 'Page.getFrameTree') {
         return { frameTree: { frame: { id: 'transition-frame-b', loaderId: 'transition-loader-b' } } };
@@ -317,11 +338,18 @@ async function createInputTransitionFixture() {
   const inputStarted = new Promise(resolve => { notifyInputStarted = resolve; });
   Object.defineProperty(fixture, 'input', { value: {
     click: async () => {
+      inputCalls += 1;
       notifyInputStarted();
       await new Promise(resolve => { releaseInput = resolve; });
     }
   }, writable: true, configurable: true });
-  return { fixture, commands, inputStarted, releaseInput: () => releaseInput() };
+  return {
+    fixture, commands, inputStarted, releaseInput: () => releaseInput(),
+    inputCalls: () => inputCalls,
+    blockNextAttach: () => { blockAttach = true; },
+    attachStarted,
+    releaseAttach: () => releaseAttach()
+  };
 }
 
 {
@@ -329,7 +357,7 @@ async function createInputTransitionFixture() {
   const click = race.fixture.click({ type: 'id', value: 'input-target' });
   await race.inputStarted;
   const switching = race.fixture.switchPage('transition-page-b');
-  await race.fixture.wait(50);
+  await waitForCondition(() => race.fixture.pageTransitionActive, 'switchPage did not acquire the transition lock');
   assert.equal(race.commands.some(command => command.method === 'Target.detachFromTarget'), false,
     'switchPage must not detach the current session while an input action is in flight');
   race.releaseInput();
@@ -346,7 +374,7 @@ async function createInputTransitionFixture() {
   const click = race.fixture.click({ type: 'id', value: 'input-target' });
   await race.inputStarted;
   const closing = race.fixture.closePage('transition-page-a');
-  await race.fixture.wait(50);
+  await waitForCondition(() => race.fixture.pageTransitionActive, 'closePage did not acquire the transition lock');
   assert.equal(race.commands.some(command => command.method === 'Target.closeTarget'), false,
     'closePage must not close the active target while an input action is in flight');
   race.releaseInput();
@@ -354,6 +382,27 @@ async function createInputTransitionFixture() {
   await closing;
   assert.ok(race.commands.some(command => command.method === 'Target.closeTarget'),
     'closePage should close the target after the input action settles');
+  assert.equal(race.fixture.activePageId(), 'transition-page-b');
+  await race.fixture.close();
+}
+
+
+{
+  const race = await createInputTransitionFixture();
+  race.blockNextAttach();
+  const switching = race.fixture.switchPage('transition-page-b');
+  await race.attachStarted;
+  const click = race.fixture.click({ type: 'id', value: 'input-after-transition' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(race.inputCalls(), 0,
+    'new input must remain queued while the page transition is active');
+  race.releaseAttach();
+  await switching;
+  await race.inputStarted;
+  assert.equal(race.inputCalls(), 1,
+    'queued input should start once the new page session is active');
+  race.releaseInput();
+  await click;
   assert.equal(race.fixture.activePageId(), 'transition-page-b');
   await race.fixture.close();
 }
