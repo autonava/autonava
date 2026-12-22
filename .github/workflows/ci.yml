@@ -73,6 +73,8 @@ jobs:
 
       - name: Run Locator Engine 2.0 tests
         run: node tests/locator-engine-v2-smoke.mjs
+      - name: Run locator actionability regression tests
+        run: node tests/locator-actionability-smoke.mjs
 
       - name: Run tab management tests
         run: node tests/tab-management-smoke.mjs
@@ -91,6 +93,9 @@ jobs:
 
       - name: Run locator self-healing engine tests
         run: node tests/locator-self-healing-smoke.mjs
+
+      - name: Verify clean consumer package installation
+        run: node tests/package-consumer-smoke.mjs
 
       - name: Pack npm alpha package
         run: npm pack
