@@ -25,16 +25,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
       - name: Install stable Chrome
         id: chrome
-        uses: browser-actions/setup-chrome@v2
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
         with:
           chrome-version: stable
           install-dependencies: true
@@ -62,6 +62,21 @@ jobs:
       - name: Run navigation wait tests
         run: node tests/wait-for-navigation-smoke.mjs
 
+      - name: Run execution context recovery tests
+        run: node tests/execution-context-recovery-smoke.mjs
+
+      - name: Run external target detach regression tests
+        run: node tests/target-detach-operations-smoke.mjs
+
+      - name: Run typed error contract tests
+        run: node tests/typed-errors-smoke.mjs
+
+      - name: Run CI and release workflow integrity tests
+        run: node tests/release-workflow-smoke.mjs
+
+      - name: Run atomic page activation regression tests
+        run: node tests/page-activation-rollback-smoke.mjs
+
       - name: Run navigation event correlation tests
         run: node tests/open-navigation-smoke.mjs
 
@@ -73,6 +88,8 @@ jobs:
 
       - name: Run Locator Engine 2.0 tests
         run: node tests/locator-engine-v2-smoke.mjs
+      - name: Run locator actionability regression tests
+        run: node tests/locator-actionability-smoke.mjs
 
       - name: Run tab management tests
         run: node tests/tab-management-smoke.mjs
@@ -86,23 +103,30 @@ jobs:
       - name: Run browser lifecycle regression tests
         run: node tests/browser-lifecycle-smoke.mjs
 
+      - name: Run locator review agent tests
+        run: node tests/locator-review-smoke.mjs
+
+      - name: Run locator self-healing engine tests
+        run: node tests/locator-self-healing-smoke.mjs
+
+      - name: Verify clean consumer package installation
+        run: node tests/package-consumer-smoke.mjs
+
       - name: Pack npm alpha package
         run: npm pack
 
       - name: Upload npm alpha package
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: autonava-npm-package
           path: "*.tgz"
           if-no-files-found: error
 
-      - name: Upload failure evidence
+      # This report comes from a local synthetic fixture. Never upload screenshots or arbitrary failure directories.
+      - name: Upload sanitized replay report
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: autonava-failure-evidence
-          path: |
-            autonava-failures/
-            autonava-replay-smoke-report.html
-            *.png
+          name: autonava-sanitized-replay-report
+          path: autonava-replay-smoke-report.html
           if-no-files-found: ignore

@@ -17,9 +17,7 @@ AutoNava is an experimental, open-source browser automation engine developed ind
 
 ## Status
 
-**Pre-release candidate: 0.5.0-alpha.1.** Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
-
-The current source is available from GitHub. The npm package has **not yet been published**.
+**Published pre-release: 0.5.0-alpha.1.** A newer source candidate, `0.5.0-alpha.2`, is being prepared with additional lifecycle, locator, error and release hardening. The current `develop` source is ahead of the published package. Chromium is the first target. AutoNava is not production-ready and has not completed a security audit or broad compatibility testing. APIs may change.
 
 ## Capabilities in this alpha
 
@@ -35,13 +33,15 @@ The current source is available from GitHub. The npm package has **not yet been 
 - Wait for main-frame document navigation and same-document SPA route changes.
 - Create, list, switch between and close Chromium tabs through native CDP targets.
 
-## Install from npm (after first publication)
+## Install from npm
 
-AutoNava is not yet published to the npm registry. After the first public alpha release, install it with:
+The currently indexed public package is `autonava-core@0.5.0-alpha.1`. Install that exact published version with:
 
 ```bash
-npm install autonava-core@alpha
+npm install autonava-core@0.5.0-alpha.1
 ```
+
+The reliability changes on `develop` are being prepared for `0.5.0-alpha.2`; they are not in the published `alpha.1` package yet. Verify the registry version and dist-tags with `npm view autonava-core versions --json` and `npm view autonava-core dist-tags --json` before selecting a release.
 
 AutoNava requires Node.js 22 or newer and a local Chromium installation. See [NPM_PUBLISHING.md](NPM_PUBLISHING.md) for publishing status, installation verification and release instructions.
 
@@ -85,11 +85,41 @@ try {
 }
 ```
 
-Once the package is published, the package import will be:
+The package import is:
 
 ```ts
 import { AutoNavaBrowser } from 'autonava-core';
 ```
+
+## Actionability and interaction timeouts
+
+Before clicking, typing or clearing, AutoNava waits for a unique target to be attached, visible, enabled/editable and geometrically stable. Clicks also wait for pointer interception to clear. The default readiness timeout is 3 seconds; override it per action:
+
+```ts
+await browser.click({ type: 'id', value: 'save' }, { timeoutMs: 5000 });
+await browser.type({ type: 'id', value: 'email' }, 'qa@example.com', { timeoutMs: 2000 });
+```
+
+Readiness checks may be retried before an action is dispatched. AutoNava does not automatically replay a click or typing operation after dispatch begins, because the result may be uncertain and replaying could duplicate a side effect.
+
+## Error handling
+
+AutoNava exposes stable error classes and machine-readable `code` values so callers can distinguish timeouts, closed browser targets, strict-locator failures, actionability failures, navigation failures, protocol failures and invalid options.
+
+```ts
+import { AutoNavaTimeoutError } from 'autonava-core';
+
+try {
+  await browser.click({ type: 'id', value: 'save' }, { timeoutMs: 2000 });
+} catch (error) {
+  if (error instanceof AutoNavaTimeoutError) {
+    console.error(error.code, error.details.lastActionabilityState);
+  }
+  throw error;
+}
+```
+
+Error metadata is diagnostic context (operation, locator, target/session, timeout and last readiness condition); it does not include typed input values.
 
 ## Tab management
 
@@ -139,12 +169,12 @@ AUTONAVA_HEADLESS=true npm run replay -- ./autonava-recording.json
 
 ## CI verification
 
-Every push to `main` and pull request targeting `main` runs:
-- TypeScript compilation.
-- Chromium recorder smoke tests.
-- JSON workflow replay and native form-submit smoke tests.
-- Navigation-event correlation and cross-platform keyboard modifier tests.
-- DOM capture and wait-condition smoke tests, tab management and popup lifecycle regressions.
+Every push to `main` or `develop`, and pull request targeting `main`, `develop` or `stage3/**`, runs:
+- TypeScript compilation and Chromium executable validation.
+- Recorder, replay, navigation, tab and popup lifecycle regression tests.
+- Execution-context recovery, external target-detach and atomic page-activation tests.
+- Locator actionability, typed-error and release-workflow integrity tests.
+- Clean consumer installation and npm package packing.
 
 See [GitHub Actions](https://github.com/autonava/autonava/actions).
 
@@ -152,7 +182,7 @@ See [GitHub Actions](https://github.com/autonava/autonava/actions).
 
 - Chromium only; Firefox and Safari adapters are not implemented.
 - Deep locator support is experimental and limited to open Shadow DOM roots in the current document. Closed roots and recursive iframe automation are not supported.
-- Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation.
+- Accessible-name metadata is an approximation, not a complete WAI-ARIA accessible-name implementation. Role/name matching supports common labels, `aria-label` and `aria-labelledby` patterns, but not every naming rule or hidden-reference edge case.
 - Download management, isolated browser contexts and recursive iframe automation are not implemented yet.
 - Popup detection verifies the Chromium opener relationship by default. The opt-in `allowUnverified: true` mode can detect targets without opener metadata (including some `noopener` cases), but may confuse an unrelated concurrently-created page with the popup.
 - Navigation and execution-context lifecycle need more stress testing on complex single-page applications.

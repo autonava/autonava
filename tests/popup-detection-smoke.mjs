@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AutoNavaBrowser } from '../dist/src/index.js';
+import { AutoNavaBrowser, AutoNavaNavigationError } from '../dist/src/index.js';
 
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
@@ -50,8 +50,12 @@ try {
   // A new page with no opener must not be mistaken for this popup by default.
   await browser.switchPage(openerId);
   const unrelatedWait = browser.waitForPopup({ timeoutMs: 250, switchTo: false });
+  const unrelatedRejection = assert.rejects(
+    unrelatedWait,
+    error => error instanceof AutoNavaNavigationError && error.code === 'AUTONAVA_NAVIGATION' && error.details.operation === 'waitForPopup'
+  );
   const unrelatedPageId = await browser.newPage('about:blank');
-  await assert.rejects(unrelatedWait, /Timed out waiting for a popup/);
+  await unrelatedRejection;
   await browser.closePage(unrelatedPageId);
   await browser.switchPage(openerId);
 

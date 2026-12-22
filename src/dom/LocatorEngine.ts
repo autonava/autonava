@@ -1,3 +1,4 @@
+import { AutoNavaEvaluationError, AutoNavaStrictLocatorError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 import type { CdpClient } from '../cdp/CdpClient.js';
 
 export type Locator =
@@ -95,7 +96,7 @@ const FIND_ELEMENT = String.raw`(locator) => {
   else if (l.type === 'css') nodes = Array.from(document.querySelectorAll(l.value));
   else if (l.type === 'id') { const e = document.getElementById(l.value); nodes = e ? [e] : []; }
   else if (l.type === 'name') nodes = Array.from(document.getElementsByName(l.value));
-  else if (l.type === 'testid') nodes = Array.from(document.querySelectorAll('[data-testid]')).filter(e => e.getAttribute('data-testid') === l.value);
+  else if (l.type === 'testid') nodes = Array.from(document.querySelectorAll('[data-testid], [data-test], [data-qa]')).filter(e => e.getAttribute('data-testid') === l.value || e.getAttribute('data-test') === l.value || e.getAttribute('data-qa') === l.value);
   else if (l.type === 'aria-label' || l.type === 'placeholder') nodes = Array.from(document.querySelectorAll('[' + l.type + ']')).filter(e => e.getAttribute(l.type) === l.value);
   else if (l.type === 'class') nodes = Array.from(document.getElementsByClassName(l.value));
   else if (l.type === 'text') nodes = Array.from(document.querySelectorAll('body *')).filter(e => e.children.length === 0 && (e.textContent || '').trim().includes(l.value));
@@ -136,7 +137,7 @@ export class LocatorEngine {
       expression: summaryExpression, contextId: this.executionContextId,
       returnByValue: true, awaitPromise: true
     }, this.sessionId);
-    if (summary.exceptionDetails) throw new Error(summary.exceptionDetails.text ?? 'Element summary failed');
+    if (summary.exceptionDetails) throw new AutoNavaEvaluationError(summary.exceptionDetails.text ?? 'Element summary failed', { details: { operation: 'locator.find', locator } });
     return summary.result.value ?? [];
   }
 
@@ -146,7 +147,7 @@ export class LocatorEngine {
    */
   async resolve(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
     if (!Array.isArray(candidates) || candidates.length === 0) {
-      throw new Error('At least one locator candidate is required');
+      throw new AutoNavaValidationError('At least one locator candidate is required', { details: { operation: 'locator.resolve' } });
     }
     const ordered = candidates.map((candidate, index) => ({
       ...candidate,
@@ -173,7 +174,7 @@ export class LocatorEngine {
     const details = attempts.map((attempt, index) =>
       `${index + 1}. ${attempt.label ?? JSON.stringify(attempt.locator)} => ${attempt.status} (${attempt.count})`
     ).join('; ');
-    throw new Error(`Unable to resolve a unique element. Locator diagnostics: ${details}`);
+    throw new AutoNavaStrictLocatorError(`Unable to resolve a unique element. Locator diagnostics: ${details}`, { details: { operation: 'locator.resolve', locator: attempts.map(attempt => attempt.locator) } });
   }
 
   async count(locator: Locator): Promise<number> { return (await this.find(locator)).length; }

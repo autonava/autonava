@@ -16,6 +16,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: read
     env:
       AUTONAVA_HEADLESS: "true"
       AUTONAVA_NO_SANDBOX: "true"
@@ -23,10 +24,49 @@ jobs:
 
     steps:
       - name: Checkout tagged source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify release source is merged and approved
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main --no-tags
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::Refusing to publish a tag whose commit is not reachable from main."
+            exit 1
+          fi
+
+          ASSOCIATED_PRS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")"
+          PR_NUMBER="$(jq -r 'add | map(select(.merged_at != null)) | sort_by(.merged_at) | last | .number // empty' <<<"$ASSOCIATED_PRS")"
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "::error::Refusing to publish: no merged pull request is associated with this release commit."
+            exit 1
+          fi
+
+          PR_DATA="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"
+          PR_AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
+          PR_HEAD_SHA="$(jq -r '.head.sha' <<<"$PR_DATA")"
+          REVIEWS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews")"
+          # A public repository allows outside users to submit reviews. Require
+          # both a trusted repository association and current write-level access.
+          APPROVALS="$(jq --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" '
+            add | [ .[]
+              | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head)
+              | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
+              | .user.login
+            ] | unique | length
+          ' <<<"$REVIEWS")"
+          if [[ "$APPROVALS" -lt 1 ]]; then
+            echo "::error::Refusing to publish: no final-head approval from a non-author owner, member or collaborator."
+            exit 1
+          fi
+          echo "Release source is on main and has $APPROVALS trusted final-commit approval(s)."
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
@@ -34,13 +74,13 @@ jobs:
 
       - name: Install npm CLI with trusted publishing support
         run: |
-          npm install --global npm@^11.5.1
+          npm install --global npm@11.5.1
           node --version
           npm --version
 
       - name: Install Chromium
         id: chrome
-        uses: browser-actions/setup-chrome@v2
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
         with:
           chrome-version: stable
           install-dependencies: true
