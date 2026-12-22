@@ -2,8 +2,8 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `c09f2759f147cea7886318295b46c04389b15e5f`.
-**Latest verified CI:** Run [#175](https://github.com/autonava/autonava/actions/runs/50949062656) passed on this commit.
+**Current baseline:** `develop` at `8dfa05389a515d66e62037d4b5e6456094c3ad69`.
+**Latest verified CI:** Run [#184](https://github.com/autonava/autonava/actions/runs/50950476336) passed on this commit.
 **Status:** Stage 3 is not yet declared complete. This tracker distinguishes implemented coverage from final release gates.
 
 ## Architecture guardrail
@@ -39,7 +39,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 - [x] Actionability regression tests cover hidden, disabled, read-only, detached, obscured, editable, and supported open Shadow DOM cases.
 - [x] Locator Review Agent tests run in CI.
 - [x] Locator Self-Healing Engine tests run in CI.
-- [ ] Audit stale-node replacement, ambiguous matches, accessible-name support boundaries, and closed Shadow DOM limitations against the documented public contract.
+- [x] Audit stale-node replacement, ambiguous matches, accessible-name support boundaries, and closed Shadow DOM limitations against the documented public contract; bounded actionability retries and no-replay-after-dispatch are covered (PR #32).
 
 **Exit gate:** Every supported locator/action contract has positive, negative, and ambiguity coverage, with unsupported behavior documented.
 
@@ -58,16 +58,16 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
 2. Full CI passes on the current `develop` head.
-3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **4 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), and [#175](https://github.com/autonava/autonava/actions/runs/50949062656) passed on their respective develop commits.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **5 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), and [#184](https://github.com/autonava/autonava/actions/runs/50950476336) passed on their respective develop commits.
 4. No known blocker or critical/high-severity reliability defect remains open.
 5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
 6. Maintainer explicitly approves the Stage 3 exit.
 
 ## Next execution order
 
-1. Complete Stage 3.4 locator/actionability reliability, including bounded readiness retries and documented locator boundaries.
+1. Complete the Alpha typed-error contract and validate stable codes/metadata across public failure paths.
 2. Review the CI workflow for immutable action pinning, safe failure artifacts, and publishing isolation.
-3. Run the full suite on `develop` after remaining merges and preserve consecutive clean-run evidence.
+3. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
 4. Resolve remaining release blockers, document known limitations, and request Stage 3 exit approval.
 5. Only after approval, freeze Alpha scope and prepare the prerelease.
 
