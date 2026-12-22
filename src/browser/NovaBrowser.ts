@@ -63,6 +63,8 @@ export class NovaBrowser {
   private pageTransitionWaiters: Array<() => void> = [];
   private closed = false;
   private executionContextInvalidated = false;
+  private executionContextInvalidationVersion = 0;
+  private executionContextRecovery?: Promise<void>;
   private pageContextListeners: Array<() => void> = [];
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
@@ -89,18 +91,33 @@ export class NovaBrowser {
     }
   }
 
-  private initializeEngines(): void {
+  private clearPageContextListeners(): void {
     for (const off of this.pageContextListeners.splice(0)) off();
+  }
+
+  private invalidateExecutionContext(sessionId: string): void {
+    if (this.sessionId !== sessionId) return;
+    this.executionContextInvalidated = true;
+    this.executionContextInvalidationVersion += 1;
+  }
+
+  private initializeEngines(): void {
+    this.clearPageContextListeners();
     this.executionContextInvalidated = false;
     const sessionId = this.sessionId;
     const frameId = this.mainFrameId;
     this.pageContextListeners.push(this.cdp.on('Runtime.executionContextsCleared', (_params, eventSessionId) => {
-      if (eventSessionId === sessionId && this.sessionId === sessionId) this.executionContextInvalidated = true;
+      if (eventSessionId === sessionId) this.invalidateExecutionContext(sessionId);
+    }));
+    this.pageContextListeners.push(this.cdp.on('Runtime.executionContextDestroyed', (params, eventSessionId) => {
+      if (eventSessionId === sessionId && params.executionContextId === this.contextId) {
+        this.invalidateExecutionContext(sessionId);
+      }
     }));
     this.pageContextListeners.push(this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
       const frame = params.frame as { id?: string; parentId?: string } | undefined;
-      if (eventSessionId === sessionId && this.sessionId === sessionId && frame?.id === frameId && !frame.parentId) {
-        this.executionContextInvalidated = true;
+      if (eventSessionId === sessionId && frame?.id === frameId && !frame.parentId) {
+        this.invalidateExecutionContext(sessionId);
       }
     }));
     this.locators = new LocatorEngine(this.cdp, this.sessionId, this.contextId);
@@ -111,12 +128,29 @@ export class NovaBrowser {
   /** Rebuild page-bound engines after Chromium destroys the current execution context. */
   private async ensureExecutionContext(): Promise<void> {
     if (!this.executionContextInvalidated) return;
-    const sessionId = this.sessionId;
-    const targetId = this.targetId;
-    if (!sessionId || !targetId) throw new Error('No active page is available to recover its execution context');
-    await this.refreshExecutionContext(sessionId);
-    this.assertPageUnchanged(sessionId, targetId);
-    this.initializeEngines();
+    if (this.executionContextRecovery) return this.executionContextRecovery;
+
+    const recovery = (async () => {
+      while (this.executionContextInvalidated) {
+        const sessionId = this.sessionId;
+        const targetId = this.targetId;
+        const invalidationVersion = this.executionContextInvalidationVersion;
+        if (!sessionId || !targetId) throw new Error('No active page is available to recover its execution context');
+        await this.refreshExecutionContext(sessionId);
+        this.assertPageUnchanged(sessionId, targetId);
+        // A second navigation/context-destroyed event may arrive while the
+        // isolated world is being created. Repeat rather than publishing a
+        // context that was invalidated during recovery.
+        if (invalidationVersion !== this.executionContextInvalidationVersion) continue;
+        this.initializeEngines();
+      }
+    })();
+    this.executionContextRecovery = recovery;
+    try {
+      await recovery;
+    } finally {
+      if (this.executionContextRecovery === recovery) this.executionContextRecovery = undefined;
+    }
   }
 
   /**
@@ -217,7 +251,6 @@ export class NovaBrowser {
     this.mainFrameId = frame.id;
     this.mainFrameLoaderId = frame.loaderId;
     this.contextId = world.executionContextId;
-    this.executionContextInvalidated = false;
   }
 
   private async activatePage(targetId: string): Promise<void> {
@@ -229,6 +262,7 @@ export class NovaBrowser {
       throw new Error('Stop the active recording before switching browser tabs');
     }
 
+    this.clearPageContextListeners();
     if (this.sessionId) {
       await this.cdp.send('Target.detachFromTarget', { sessionId: this.sessionId }).catch(() => undefined);
     }
@@ -1061,6 +1095,7 @@ export class NovaBrowser {
       if (this.closed) return;
       this.closed = true;
       if (this.recorder?.isRecording()) await this.recorder.stop().catch(() => undefined);
+      this.clearPageContextListeners();
       await this.cdp.close().catch(() => undefined);
       await this.launcher.close();
     }, true);
