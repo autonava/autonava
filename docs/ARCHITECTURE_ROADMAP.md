@@ -22,7 +22,7 @@ This roadmap captures architectural direction. It does not authorize expanding t
 
 **Implementation status (2026-12-22):** A1 page lifecycle/session safety, A2 actionability reliability, and A3 typed failure semantics are implemented and merged. A4 engineering evidence is recorded in `docs/RELIABILITY_HARDENING.md`; the remaining gate is explicit maintainer approval and the reviewed release promotion.
 
-### A1. Page lifecycle and session safety — implemented (PRs #28–#31)
+### A1. Page lifecycle and session safety — implemented (PRs #28–#31 and #35)
 - Complete the outstanding lifecycle audit documented in `docs/RELIABILITY_HARDENING.md`.
 - Test navigation, reload, tab switching, popup adoption/closure, and target closure during in-flight locator and input operations.
 - Verify execution-context invalidation and refresh behavior after navigation and target changes.
