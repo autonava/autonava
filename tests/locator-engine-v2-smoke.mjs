@@ -11,6 +11,7 @@ try {
     <input id="email" name="email" placeholder="Enter email" data-qa="email-field">
     <label for="consent">Accept terms</label><input id="consent" type="checkbox">
     <button id="aria-action" aria-label="Archive record">Archive</button>
+    <span id="account-label">Account identifier</span><input id="account" aria-labelledby="account-label">
     <output id="result"></output>
   </body></html>`);
 
@@ -61,6 +62,8 @@ try {
   assert.equal((await browser.find({ type: 'attribute', name: 'data-qa', value: 'email-field' })).length, 1);
   assert.equal((await browser.find({ type: 'aria-label', value: 'Archive record' })).length, 1);
   assert.equal((await browser.find({ type: 'placeholder', value: 'Enter email' })).length, 1);
+  assert.equal((await browser.find({ type: 'role', role: 'textbox', name: 'Account identifier' })).length, 1,
+    'aria-labelledby references should contribute to the supported accessible-name approximation');
 
   // Shadow DOM traversal must find nested elements without crossing closed roots.
   await browser.evaluate(`(() => {
@@ -75,6 +78,17 @@ try {
   assert.equal((await browser.find({ type: 'deep-text', value: 'Shadow status' })).length, 1);
   await browser.click({ type: 'deep-css', value: '#shadow-save' });
   assert.equal(await browser.evaluate("document.querySelector('#shadow-host').shadowRoot.querySelector('span').textContent"), 'Shadow clicked');
+
+  // Closed Shadow DOM is intentionally unsupported because page scripts cannot traverse its root.
+  await browser.evaluate(`(() => {
+    const host = document.createElement('div');
+    host.id = 'closed-shadow-host';
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<button id="closed-shadow-action">Closed action</button>';
+  })()`);
+  assert.equal((await browser.find({ type: 'deep-css', value: '#closed-shadow-action' })).length, 0);
+  await assert.rejects(browser.click({ type: 'deep-css', value: '#closed-shadow-action' }), /Element not found/i);
 
   console.log('AutoNava Locator Engine 2.0 smoke tests: PASS');
 } finally {
