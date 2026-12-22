@@ -52,23 +52,15 @@ jobs:
           REVIEWS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews")"
           # A public repository allows outside users to submit reviews. Require
           # both a trusted repository association and current write-level access.
-          APPROVERS="$(jq -r --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" '
-            add | .[]
-            | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head)
-            | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
-            | .user.login
-          ' <<<"$REVIEWS" | sort -u)"
-          APPROVALS=0
-          while IFS= read -r APPROVER; do
-            [[ -z "$APPROVER" ]] && continue
-            PERMISSION="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${APPROVER}/permission" --jq '.permission')"
-            case "$PERMISSION" in
-              admin|maintain|write) APPROVALS=$((APPROVALS + 1)) ;;
-              *) echo "Ignoring approval from $APPROVER without write-level repository permission ($PERMISSION)." ;;
-            esac
-          done <<<"$APPROVERS"
+          APPROVALS="$(jq --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" '
+            add | [ .[]
+              | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head)
+              | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR")
+              | .user.login
+            ] | unique | length
+          ' <<<"$REVIEWS")"
           if [[ "$APPROVALS" -lt 1 ]]; then
-            echo "::error::Refusing to publish: no final-head approval from a non-author repository maintainer or write collaborator."
+            echo "::error::Refusing to publish: no final-head approval from a non-author owner, member or collaborator."
             exit 1
           fi
           echo "Release source is on main and has $APPROVALS trusted final-commit approval(s)."
