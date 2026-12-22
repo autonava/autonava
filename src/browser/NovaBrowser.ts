@@ -106,7 +106,10 @@ export class NovaBrowser {
   }
 
   private async runPageOperation<T>(operation: () => Promise<T>): Promise<T> {
-    await this.waitForPageReady();
+    while (this.pageTransitionActive) {
+      await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
+    }
+    if (this.closed) throw new Error('AutoNava browser is closed');
     this.activePageOperations += 1;
     try {
       return await operation();
@@ -119,7 +122,10 @@ export class NovaBrowser {
   }
 
   private async runInputAction<T>(action: () => Promise<T>): Promise<T> {
-    await this.waitForPageReady();
+    while (this.pageTransitionActive) {
+      await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
+    }
+    if (this.closed) throw new Error('AutoNava browser is closed');
     this.activeInputActions += 1;
     try {
       return await action();
