@@ -169,7 +169,7 @@ exec sleep 30
 
     // Signal-based early exits must be reported immediately as well.
     const signalExitBrowser = join(fixtureDir, 'fake-chromium-signal-exit');
-    await writeFile(signalExitBrowser, '#!/bin/sh\nkill -TERM $\n', 'utf8');
+    await writeFile(signalExitBrowser, '#!/bin/sh\nkill -TERM $$\n', 'utf8');
     await chmod(signalExitBrowser, 0o755);
     const signalExitLauncher = new ChromiumLauncher();
     await assert.rejects(
@@ -192,10 +192,7 @@ for arg in "$@"; do
   esac
 done
 printf '%s' "$$" > "${stubbornPidMarker}"
-printf '9223\\n/devtools/browser/stubborn\\n' > "$profile/DevToolsActivePort"
-while :; do :; done
-`,
-      'utf8'
+printf '9223\n/devtools/browser/stubborn\n'utf8'
     );
     await chmod(stubbornBrowser, 0o755);
 
