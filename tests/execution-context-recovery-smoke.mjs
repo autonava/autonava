@@ -31,15 +31,17 @@ browser.executionContextInvalidated = false;
 
 let refreshes = 0;
 let engineInitializations = 0;
+const initializeEngines = browser.initializeEngines.bind(browser);
+browser.initializeEngines = () => {
+  engineInitializations += 1;
+  initializeEngines();
+};
 browser.refreshExecutionContext = async sessionId => {
   assert.equal(sessionId, 'session-one');
   refreshes += 1;
   browser.contextId = 77;
 };
-browser.initializeEngines = () => {
-  engineInitializations += 1;
-  browser.executionContextInvalidated = false;
-};
+browser.initializeEngines();
 
 cdp.emit('Runtime.executionContextsCleared', {}, 'session-one');
 assert.equal(await browser.evaluate('1 + 1'), 'recovered');
