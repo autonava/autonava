@@ -12,6 +12,7 @@ import {
   AutoNavaValidationError
 } from '../dist/src/index.js';
 import { CdpClient } from '../dist/src/cdp/CdpClient.js';
+import { InputEngine } from '../dist/src/input/InputEngine.js';
 
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
@@ -87,5 +88,14 @@ const metadataError = new AutoNavaTimeoutError('example timeout', {
 assert.equal(metadataError.cause, metadataCause);
 assert.equal(metadataError.details.operation, 'example');
 assert.equal(Object.isFrozen(metadataError.details), true);
+
+// Retry classification is driven by stable reason codes, not display wording.
+const classifyRetry = InputEngine.prototype.isRetryableReadinessError;
+assert.equal(classifyRetry.call({}, new AutoNavaActionabilityError('wording may change freely', {
+  details: { actionabilityReason: 'ELEMENT_NOT_VISIBLE' }
+})), true);
+assert.equal(classifyRetry.call({}, new AutoNavaActionabilityError('same wording, terminal condition', {
+  details: { actionabilityReason: 'EVALUATION_FAILED' }
+})), false);
 
 console.log('AutoNava typed error contract smoke tests: PASS');
