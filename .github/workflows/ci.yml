@@ -65,6 +65,9 @@ jobs:
       - name: Run execution context recovery tests
         run: node tests/execution-context-recovery-smoke.mjs
 
+      - name: Run external target detach regression tests
+        run: node tests/target-detach-operations-smoke.mjs
+
       - name: Run typed error contract tests
         run: node tests/typed-errors-smoke.mjs
 
