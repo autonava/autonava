@@ -21,6 +21,8 @@ export interface AutoNavaErrorDetails {
   lastActionabilityState?: string;
   actionabilityReason?: string;
   recoveryAttempts?: number;
+  reason?: string;
+  minConfidence?: number;
 }
 
 export interface AutoNavaErrorOptions {
