@@ -118,8 +118,65 @@ const createClient = () => {
 
 // A connection that never opens is bounded by the configured timeout.
 {
-  const { client } = createClient();
+  const { client, socket } = createClient();
   await assert.rejects(client.connect('ws://never-opens', 10), /Timed out connecting to CDP WebSocket/);
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED, 'connection timeout closes the WebSocket');
+}
+
+
+ 
+// A WebSocket factory failure is surfaced with context and does not leave a socket attached.
+{
+  const client = new CdpClient(() => { throw new Error('factory exploded'); });
+  await assert.rejects(client.connect('ws://factory-fails'), /Unable to create CDP WebSocket: factory exploded/);
+}
+
+// A connection error closes the failed socket and rejects the connect attempt.
+{
+  const { client, socket } = createClient();
+  const connecting = client.connect('ws://connection-error');
+  socket.fail();
+  await assert.rejects(connecting, /Unable to connect to CDP WebSocket/);
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED);
+}
+
+// A close before the open event rejects connection establishment.
+{
+  const { client, socket } = createClient();
+  const connecting = client.connect('ws://closed-before-open');
+  socket.close();
+  await assert.rejects(connecting, /closed before connection was established/);
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED);
+}
+
+// Malformed messages and duplicate/unknown responses are ignored without disrupting later commands.
+{
+  const { client, socket } = createClient();
+  const connecting = client.connect('ws://malformed');
+  socket.open();
+  await connecting;
+  socket.emit('message', { data: '{not-json' });
+  socket.emit('message', { data: JSON.stringify({ method: 'Page.loadEventFired', params: {} }) });
+  const response = client.send('Browser.getVersion');
+  const command = socket.sent.at(-1);
+  socket.respond(command.id, { product: 'Chrome/test' });
+  socket.respond(command.id, { product: 'duplicate-response' });
+  assert.deepEqual(await response, { product: 'Chrome/test' });
+  await client.close();
+}
+
+// Repeated close calls notify disconnect observers exactly once.
+{
+  const { client, socket } = createClient();
+  const connecting = client.connect('ws://idempotent-close');
+  socket.open();
+  await connecting;
+  let notifications = 0;
+  client.on('CDP.disconnected', () => { notifications += 1; });
+  await client.close();
+  await client.close();
+  assert.equal(notifications, 1);
+  assert.equal(socket.readyState, FakeWebSocket.CLOSED);
 }
 
 console.log('AutoNava CDP client lifecycle tests: PASS');
