@@ -59,6 +59,7 @@ export class NovaBrowser {
   private inputIdleWaiters: Array<() => void> = [];
   private pageTransitionActive = false;
   private pageTransitionWaiters: Array<() => void> = [];
+  private closed = false;
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
     const browser = new NovaBrowser();
@@ -101,6 +102,7 @@ export class NovaBrowser {
     while (this.pageTransitionActive) {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
+    if (this.closed) throw new Error('AutoNava browser is closed');
     this.activeInputActions += 1;
     try {
       return await action();
@@ -903,8 +905,12 @@ export class NovaBrowser {
   }
   async url(): Promise<string> { return this.evaluate<string>('location.href'); }
   async close(): Promise<void> {
-    if (this.recorder?.isRecording()) await this.recorder.stop().catch(() => undefined);
-    await this.cdp.close().catch(() => undefined);
-    await this.launcher.close();
+    await this.runPageTransition(async () => {
+      if (this.closed) return;
+      this.closed = true;
+      if (this.recorder?.isRecording()) await this.recorder.stop().catch(() => undefined);
+      await this.cdp.close().catch(() => undefined);
+      await this.launcher.close();
+    });
   }
 }
