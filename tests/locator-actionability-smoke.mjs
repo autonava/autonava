@@ -9,6 +9,9 @@ try {
     <button id="disabled" disabled>Disabled action</button>
     <div id="aria-disabled" role="button" aria-disabled="true">Unavailable action</div>
     <button id="covered">Covered action</button>
+    <button id="delayed-visible" style="display:none" onclick="document.querySelector('#result').textContent='visible-ready'">Delayed visible</button>
+    <button id="delayed-enabled" disabled onclick="document.querySelector('#result').textContent='enabled-ready'">Delayed enabled</button>
+    <button id="moving" style="position:relative;left:0;transition:left 350ms linear" onclick="document.querySelector('#result').textContent='moving-ready'">Moving target</button>
     <div id="overlay" style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.01)"></div>
     <input id="editable" value="before">
     <input id="readonly" value="locked" readonly>
@@ -18,18 +21,28 @@ try {
     <output id="result"></output>
   </body></html>`);
 
-  await assert.rejects(browser.click({ type: 'id', value: 'hidden' }), /not visible/i);
-  await assert.rejects(browser.click({ type: 'id', value: 'disabled' }), /disabled/i);
-  await assert.rejects(browser.click({ type: 'id', value: 'aria-disabled' }), /disabled/i);
-  await assert.rejects(browser.click({ type: 'id', value: 'covered' }), /obscured/i);
-  await assert.rejects(browser.type({ type: 'id', value: 'readonly' }, 'nope'), /read-only/i);
-  await assert.rejects(browser.clear({ type: 'id', value: 'readonly' }), /read-only/i);
-  await assert.rejects(browser.type({ type: 'id', value: 'disabled-input' }, 'nope'), /disabled/i);
-  await assert.rejects(browser.type({ type: 'id', value: 'hidden-input' }, 'nope'), /not visible/i);
+  const shortWait = { timeoutMs: 150 };
+  await assert.rejects(browser.click({ type: 'id', value: 'hidden' }, shortWait), /Timed out.*not visible/i);
+  await assert.rejects(browser.click({ type: 'id', value: 'disabled' }, shortWait), /Timed out.*disabled/i);
+  await assert.rejects(browser.click({ type: 'id', value: 'aria-disabled' }, shortWait), /Timed out.*disabled/i);
+  await assert.rejects(browser.click({ type: 'id', value: 'covered' }, shortWait), /Timed out.*obscured/i);
+  await assert.rejects(browser.type({ type: 'id', value: 'readonly' }, 'nope', shortWait), /Timed out.*read-only/i);
+  await assert.rejects(browser.clear({ type: 'id', value: 'readonly' }, shortWait), /Timed out.*read-only/i);
+  await assert.rejects(browser.type({ type: 'id', value: 'disabled-input' }, 'nope', shortWait), /Timed out.*disabled/i);
+  await assert.rejects(browser.type({ type: 'id', value: 'hidden-input' }, 'nope', shortWait), /Timed out.*not visible/i);
   await assert.rejects(browser.type({ type: 'id', value: 'not-editable' }, 'nope'), /not an editable/i);
 
-  await browser.evaluate("document.querySelector('#overlay').remove()");
-  await browser.click({ type: 'id', value: 'visible' });
+  // A target that becomes visible/enabled should be acted on within the configured deadline.
+  await browser.evaluate("setTimeout(() => { document.querySelector('#delayed-visible').style.display = 'inline-block'; }, 120)");
+  await browser.click({ type: 'id', value: 'delayed-visible' }, { timeoutMs: 1500 });
+  assert.equal(await browser.evaluate("document.querySelector('#result').textContent"), 'visible-ready');
+  await browser.evaluate("setTimeout(() => { document.querySelector('#delayed-enabled').disabled = false; }, 120)");
+  await browser.click({ type: 'id', value: 'delayed-enabled' }, { timeoutMs: 1500 });
+  assert.equal(await browser.evaluate("document.querySelector('#result').textContent"), 'enabled-ready');
+
+  // An overlay that clears shortly after the click is armed must be retried only before dispatch.
+  await browser.evaluate("setTimeout(() => document.querySelector('#overlay').remove(), 120)");
+  await browser.click({ type: 'id', value: 'visible' }, { timeoutMs: 1500 });
   // Native typing inserts at the current caret; place it at the end for this append assertion.
   await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
   await browser.type({ type: 'id', value: 'editable' }, ' after');
@@ -49,6 +62,35 @@ try {
     root.innerHTML = '<button id="shadow-action">Shadow action</button>';
   })()`);
   await browser.click({ type: 'deep-css', value: '#shadow-action' });
+
+  // Geometry must settle before pointer dispatch.
+  await browser.evaluate("document.querySelector('#moving').style.left = '120px'");
+  await browser.click({ type: 'id', value: 'moving' }, { timeoutMs: 2000 });
+  assert.equal(await browser.evaluate("document.querySelector('#result').textContent"), 'moving-ready');
+
+  // A locator must resolve a replacement node rather than retain stale DOM identity.
+  await browser.evaluate("(() => { const b=document.createElement('button'); b.id='replaceable'; b.onclick=()=>document.querySelector('#result').textContent='replacement-clicked'; document.body.append(b); })()");
+  await browser.evaluate("(() => { const old=document.querySelector('#replaceable'); const replacement=old.cloneNode(true); replacement.textContent='Replacement'; replacement.onclick=()=>document.querySelector('#result').textContent='replacement-clicked'; old.replaceWith(replacement); })()");
+  await browser.click({ type: 'id', value: 'replaceable' });
+  assert.equal(await browser.evaluate("document.querySelector('#result').textContent"), 'replacement-clicked');
+
+  // Once pointer dispatch begins, a transport error must not replay the click.
+  const cdp = browser.cdp;
+  const originalSend = cdp.send.bind(cdp);
+  let pressedEvents = 0;
+  cdp.send = async (method, params, sessionId, timeoutMs) => {
+    if (method === 'Input.dispatchMouseEvent' && params?.type === 'mousePressed') {
+      pressedEvents += 1;
+      throw new Error('Injected pointer dispatch failure');
+    }
+    return originalSend(method, params, sessionId, timeoutMs);
+  };
+  try {
+    await assert.rejects(browser.click({ type: 'id', value: 'replaceable' }), /Injected pointer dispatch failure/);
+    assert.equal(pressedEvents, 1, 'click must not be replayed after pointer dispatch starts');
+  } finally {
+    cdp.send = originalSend;
+  }
 
   await browser.evaluate("document.querySelector('#visible').remove()");
   await assert.rejects(browser.click({ type: 'id', value: 'visible' }), /Element not found/i);
