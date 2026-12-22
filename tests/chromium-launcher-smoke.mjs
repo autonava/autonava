@@ -188,7 +188,7 @@ exec sleep 30
 trap '' TERM
 for arg in "$@"; do
   case "$arg" in
-    --user-data-dir=*) profile="${arg#*=}" ;;
+    --user-data-dir=*) profile="\${arg#*=}" ;;
   esac
 done
 printf '%s' "$$" > "${stubbornPidMarker}"
