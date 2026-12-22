@@ -198,4 +198,79 @@ try {
   }
 }
 
+// open() must hold a page-operation lease until its navigation waiter and
+// execution-context refresh have completed. A page transition cannot detach
+// the originating session in the middle of navigation.
+class HeldNavigateCdp extends FakeCdp {
+  releaseNavigate;
+  async send(method) {
+    assert.equal(method, 'Page.navigate');
+    return new Promise(resolve => {
+      this.releaseNavigate = () => resolve({ frameId: 'main-frame', loaderId: 'held-loader' });
+    });
+  }
+}
+const serializedBrowser = new AutoNavaBrowser();
+const heldCdp = new HeldNavigateCdp();
+Object.defineProperty(serializedBrowser, 'cdp', { value: heldCdp });
+serializedBrowser.sessionId = 'serialized-session';
+serializedBrowser.targetId = 'serialized-target';
+serializedBrowser.mainFrameId = 'main-frame';
+serializedBrowser.contextId = 21;
+serializedBrowser.refreshExecutionContext = async () => {};
+serializedBrowser.initializeEngines = () => {};
+const heldOpen = serializedBrowser.open('https://example.test/serialized');
+await new Promise(resolve => setImmediate(resolve));
+assert.equal(typeof heldCdp.releaseNavigate, 'function');
+let transitionStarted = false;
+const waitingTransition = serializedBrowser.runPageTransition(async () => { transitionStarted = true; });
+await delay(20);
+assert.equal(transitionStarted, false, 'page transition must wait for open() to finish');
+heldCdp.releaseNavigate();
+await new Promise(resolve => setImmediate(resolve));
+heldCdp.emit('Page.lifecycleEvent', {
+  frameId: 'main-frame', loaderId: 'held-loader', name: 'load'
+}, 'serialized-session');
+await heldOpen;
+await waitingTransition;
+assert.equal(transitionStarted, true, 'page transition should proceed after open() releases its page operation');
+
+// Recording start and stop must also hold page-operation leases while they
+// install or remove recorder listeners on the active session.
+const recordingBrowser = new AutoNavaBrowser();
+const recordingCdp = new FakeCdp();
+Object.defineProperty(recordingBrowser, 'cdp', { value: recordingCdp });
+recordingBrowser.sessionId = 'recording-session';
+recordingBrowser.targetId = 'recording-target';
+recordingBrowser.contextId = 22;
+let recording = false;
+let releaseStart;
+let releaseStop;
+recordingBrowser.recorder = {
+  isRecording: () => recording,
+  start: () => new Promise(resolve => { releaseStart = () => { recording = true; resolve(); }; }),
+  stop: () => new Promise(resolve => { releaseStop = () => { recording = false; resolve([]); }; })
+};
+const startingRecording = recordingBrowser.startRecording();
+await new Promise(resolve => setImmediate(resolve));
+let transitionDuringStart = false;
+const startTransition = recordingBrowser.runPageTransition(async () => { transitionDuringStart = true; });
+await delay(20);
+assert.equal(transitionDuringStart, false, 'page transition must wait for startRecording()');
+releaseStart();
+await startingRecording;
+await startTransition;
+assert.equal(transitionDuringStart, true);
+
+const stoppingRecording = recordingBrowser.stopRecording();
+await new Promise(resolve => setImmediate(resolve));
+let transitionDuringStop = false;
+const stopTransition = recordingBrowser.runPageTransition(async () => { transitionDuringStop = true; });
+await delay(20);
+assert.equal(transitionDuringStop, false, 'page transition must wait for stopRecording()');
+releaseStop();
+await stoppingRecording;
+await stopTransition;
+assert.equal(transitionDuringStop, true);
+
 console.log('AutoNava open navigation correlation smoke tests: PASS');
