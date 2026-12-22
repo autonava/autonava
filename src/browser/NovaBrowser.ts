@@ -7,9 +7,9 @@ import { LocatorReviewEngine, type LocatorReviewReport } from '../dom/LocatorRev
 import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHealingResult, type LocatorHealingSnapshot } from '../dom/LocatorSelfHealingEngine.js';
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { writeFile } from 'node:fs/promises';
 
 const MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS = 5;
-import { writeFile } from 'node:fs/promises';
 import { AutoNavaBrowserClosedError, AutoNavaEvaluationError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaStrictLocatorError, AutoNavaTargetClosedError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
