@@ -279,4 +279,82 @@ try {
   await popupCloseBrowser.close();
 }
 
+// Page transitions must wait for an in-flight input sequence before
+// detaching its CDP session. The fake transport makes the ordering deterministic.
+async function createInputTransitionFixture() {
+  const fixture = new AutoNavaBrowser();
+  const commands = [];
+  const fakeCdp = {
+    async send(method, params = {}, sessionId) {
+      commands.push({ method, params, sessionId });
+      if (method === 'Target.getTargets') {
+        return { targetInfos: [
+          { targetId: 'transition-page-a', type: 'page' },
+          { targetId: 'transition-page-b', type: 'page' }
+        ] };
+      }
+      if (method === 'Target.attachToTarget') return { sessionId: 'transition-session-b' };
+      if (method === 'Target.closeTarget') return { success: true };
+      if (method === 'Page.getFrameTree') {
+        return { frameTree: { frame: { id: 'transition-frame-b', loaderId: 'transition-loader-b' } } };
+      }
+      if (method === 'Page.createIsolatedWorld') return { executionContextId: 22 };
+      return {};
+    },
+    on() { return () => {}; }
+  };
+  Object.defineProperty(fixture, 'cdp', { value: fakeCdp });
+  fixture.sessionId = 'transition-session-a';
+  fixture.targetId = 'transition-page-a';
+  fixture.mainFrameId = 'transition-frame-a';
+  fixture.mainFrameLoaderId = 'transition-loader-a';
+  fixture.contextId = 11;
+  fixture.initializeEngines = () => {};
+
+  let releaseInput;
+  let notifyInputStarted;
+  const inputStarted = new Promise(resolve => { notifyInputStarted = resolve; });
+  Object.defineProperty(fixture, 'input', { value: {
+    click: async () => {
+      notifyInputStarted();
+      await new Promise(resolve => { releaseInput = resolve; });
+    }
+  }, writable: true, configurable: true });
+  return { fixture, commands, inputStarted, releaseInput: () => releaseInput() };
+}
+
+{
+  const race = await createInputTransitionFixture();
+  const click = race.fixture.click({ type: 'id', value: 'input-target' });
+  await race.inputStarted;
+  const switching = race.fixture.switchPage('transition-page-b');
+  await race.fixture.wait(50);
+  assert.equal(race.commands.some(command => command.method === 'Target.detachFromTarget'), false,
+    'switchPage must not detach the current session while an input action is in flight');
+  race.releaseInput();
+  await click;
+  await switching;
+  assert.equal(race.commands.some(command => command.method === 'Target.detachFromTarget'), true,
+    'switchPage should detach the old session after the input action settles');
+  assert.equal(race.fixture.activePageId(), 'transition-page-b');
+  await race.fixture.close();
+}
+
+{
+  const race = await createInputTransitionFixture();
+  const click = race.fixture.click({ type: 'id', value: 'input-target' });
+  await race.inputStarted;
+  const closing = race.fixture.closePage('transition-page-a');
+  await race.fixture.wait(50);
+  assert.equal(race.commands.some(command => command.method === 'Target.closeTarget'), false,
+    'closePage must not close the active target while an input action is in flight');
+  race.releaseInput();
+  await click;
+  await closing;
+  assert.ok(race.commands.some(command => command.method === 'Target.closeTarget'),
+    'closePage should close the target after the input action settles');
+  assert.equal(race.fixture.activePageId(), 'transition-page-b');
+  await race.fixture.close();
+}
+
 console.log('AutoNava browser lifecycle regression tests: PASS');
