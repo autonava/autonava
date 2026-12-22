@@ -34,7 +34,7 @@ npm login
 npm whoami
 ```
 
-npm requires 2FA or an appropriately configured granular access token to publish. Interactive 2FA is the recommended option for the initial human-driven publication.
+Use the npm account to manage package ownership and trusted-publisher settings. The release workflow publishes through GitHub OIDC; do not add a long-lived npm write token to GitHub secrets.
 
 ## 2. Verify the release candidate locally
 
@@ -63,7 +63,7 @@ The tarball can be installed into a separate test project before publishing:
 mkdir ../autonava-consumer-check
 cd ../autonava-consumer-check
 npm init -y
-npm install ../autonava/autonava-core-0.5.0-alpha.1.tgz
+npm install ../autonava/autonava-core-0.5.0-alpha.2.tgz
 ```
 
 Use the actual tarball path and filename produced by `npm pack`.
@@ -150,7 +150,7 @@ For example, after `0.5.0-alpha.2`, the next alpha could be `0.5.0-alpha.3`:
 ```bash
 git checkout main
 git pull
-# Update package.json and CHANGELOG.md to 0.5.0-alpha.2, then commit and merge.
+# Update package.json and CHANGELOG.md to 0.5.0-alpha.3, then commit and merge.
 git tag v0.5.0-alpha.3
 git push origin v0.5.0-alpha.3
 ```
