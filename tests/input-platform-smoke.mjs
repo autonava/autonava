@@ -9,10 +9,9 @@ async function clearWithPlatform(platform) {
       commands.push({ method, params });
       if (method === 'Runtime.evaluate') {
         evaluationCount += 1;
-        if (evaluationCount === 1) {
-          return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } };
-        }
-        return { result: { value: true } };
+        if (evaluationCount === 1) return { result: { value: true } }; // scrollIntoView
+        if (evaluationCount === 2) return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } }; // actionability
+        return { result: { value: true } }; // selection
       }
       return {};
     }
