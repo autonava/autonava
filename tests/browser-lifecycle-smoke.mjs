@@ -494,4 +494,25 @@ async function createInputTransitionFixture() {
   await race.fixture.close();
 }
 
+
+ // An evaluate requested during Target.attachToTarget must wait until the
+ // destination execution context and engines have been initialised.
+{
+  const race = await createInputTransitionFixture();
+  race.blockNextAttach();
+  const switching = race.fixture.switchPage('transition-page-b');
+  await race.attachStarted;
+  const evaluating = race.fixture.evaluate('1');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(race.commands.some(command => command.method === 'Runtime.evaluate'), false,
+    'evaluate must not run while the destination page is only partially attached');
+  race.releaseAttach();
+  await switching;
+  assert.equal(await evaluating, 1);
+  const evaluateCommand = race.commands.find(command => command.method === 'Runtime.evaluate');
+  assert.equal(evaluateCommand.sessionId, 'transition-session-b',
+    'evaluate should use the fully activated destination session');
+  await race.fixture.close();
+}
+
 console.log('AutoNava browser lifecycle regression tests: PASS');
