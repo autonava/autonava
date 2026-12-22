@@ -1,5 +1,14 @@
 import type { CdpClient } from '../cdp/CdpClient.js';
 import type { Locator, LocatorEngine } from '../dom/LocatorEngine.js';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export interface ActionOptions {
+  /** Maximum time to wait for the target to become attached, visible, enabled and stable. Defaults to 3000ms. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_ACTION_TIMEOUT_MS = 3000;
+const ACTION_POLL_INTERVAL_MS = 50;
 
 function deepResolveExpression(locator: Locator): string {
   return `(() => { const l=${JSON.stringify(locator)}; let e;\n
@@ -58,6 +67,92 @@ export class InputEngine {
     return matches[0]!;
   }
 
+  private actionTimeout(options: ActionOptions = {}): number {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new Error('Action timeoutMs must be a positive finite number');
+    }
+    return timeoutMs;
+  }
+
+  private errorOf(error: unknown): Error {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+
+  private isRetryableReadinessError(error: Error): boolean {
+    return /Element not found|Deep locator expected one match, found 0|detached from the document|not visible|Element is disabled|obscured by another element|cannot receive pointer events|read-only|geometry is not stable/i.test(error.message);
+  }
+
+  private async waitForAttached(locator: Locator, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: Error = new Error('Element not found');
+    while (Date.now() <= deadline) {
+      try {
+        await this.first(locator);
+        return;
+      } catch (error) {
+        lastError = this.errorOf(error);
+        if (!this.isRetryableReadinessError(lastError)) throw lastError;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
+    }
+    throw new Error(`Timed out waiting for locator attachment after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
+  }
+
+  private async scrollIntoView(locator: Locator, timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: Error = new Error('Element not found');
+    const expression = `(${deepResolveExpression(locator)}).scrollIntoView({block:'center',inline:'center'})`;
+    while (Date.now() <= deadline) {
+      try {
+        await this.first(locator);
+        await this.cdp.send('Runtime.evaluate', { expression }, this.sessionId);
+        return;
+      } catch (error) {
+        lastError = this.errorOf(error);
+        if (!this.isRetryableReadinessError(lastError)) throw lastError;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
+    }
+    throw new Error(`Timed out scrolling locator into view after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
+  }
+
+  private sameGeometry(a: ActionabilityResult, b: ActionabilityResult): boolean {
+    return Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 &&
+      Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
+  }
+
+  private async waitForActionable(
+    locator: Locator,
+    action: 'click' | 'type' | 'clear',
+    timeoutMs: number
+  ): Promise<ActionabilityResult> {
+    const deadline = Date.now() + timeoutMs;
+    let lastError: Error = new Error('Element geometry is not stable');
+    let previous: ActionabilityResult | undefined;
+    while (Date.now() <= deadline) {
+      try {
+        await this.first(locator);
+        const current = await this.assertActionable(locator, action);
+        if (previous && this.sameGeometry(previous, current)) return current;
+        previous = current;
+        lastError = new Error('Element geometry is not stable');
+      } catch (error) {
+        lastError = this.errorOf(error);
+        if (!this.isRetryableReadinessError(lastError)) throw lastError;
+        previous = undefined;
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
+    }
+    throw new Error(`Timed out waiting for ${action} target to become actionable after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
+  }
+
   /**
    * Validate the live DOM node immediately before an interaction. A unique
    * locator is not sufficient: hidden, disabled, read-only or obscured targets
@@ -106,28 +201,31 @@ export class InputEngine {
     return value as ActionabilityResult;
   }
 
-  async click(locator: Locator): Promise<void> {
-    await this.first(locator);
-    await this.cdp.send('Runtime.evaluate', { expression: `(${deepResolveExpression(locator)}).scrollIntoView({block:'center',inline:'center'})` }, this.sessionId);
-    await this.first(locator);
-    const current = await this.assertActionable(locator, 'click');
+  async click(locator: Locator, options: ActionOptions = {}): Promise<void> {
+    const timeoutMs = this.actionTimeout(options);
+    await this.scrollIntoView(locator, timeoutMs);
+    const current = await this.waitForActionable(locator, 'click', timeoutMs);
     const cx = current.x + current.width / 2;
     const cy = current.y + current.height / 2;
+    // Do not retry after dispatch begins: the outcome of a partially-sent
+    // pointer sequence may be uncertain and replaying it could double-click.
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy }, this.sessionId);
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cx, y: cy, button: 'left', clickCount: 1 }, this.sessionId);
     await this.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cx, y: cy, button: 'left', clickCount: 1 }, this.sessionId);
   }
 
-  async type(locator: Locator, value: string): Promise<void> {
-    await this.first(locator);
-    await this.assertActionable(locator, 'type');
+  async type(locator: Locator, value: string, options: ActionOptions = {}): Promise<void> {
+    const timeoutMs = this.actionTimeout(options);
+    await this.scrollIntoView(locator, timeoutMs);
+    await this.waitForActionable(locator, 'type', timeoutMs);
     await this.focus(locator);
     await this.cdp.send('Input.insertText', { text: value }, this.sessionId);
   }
 
-  async clear(locator: Locator): Promise<void> {
-    await this.first(locator);
-    await this.assertActionable(locator, 'clear');
+  async clear(locator: Locator, options: ActionOptions = {}): Promise<void> {
+    const timeoutMs = this.actionTimeout(options);
+    await this.scrollIntoView(locator, timeoutMs);
+    await this.waitForActionable(locator, 'clear', timeoutMs);
     const expression = `(() => {
       const e = ${deepResolveExpression(locator)};
       e.focus();
@@ -196,7 +294,7 @@ export class InputEngine {
   }
 
   private async focus(locator: Locator): Promise<void> {
-    const expression = `(() => { const e=${deepResolveExpression(locator)}; e.scrollIntoView({block:'center'}); e.focus(); })()`;
+    const expression = `(() => { const e=${deepResolveExpression(locator)}; e.focus(); })()`;
     await this.cdp.send('Runtime.evaluate', { expression }, this.sessionId);
   }
 }
