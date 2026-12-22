@@ -836,7 +836,11 @@ export class NovaBrowser {
 
   /** Resolve the first unique locator from a prioritized fallback list. */
   async resolveLocator(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
-    return this.locators.resolve(candidates);
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const result = await this.locators.resolve(candidates);
+    this.assertPageUnchanged(sessionId, targetId);
+    return result;
   }
 
   /** Resolve a unique locator and click it, falling back when earlier strategies fail. */
@@ -885,23 +889,45 @@ export class NovaBrowser {
     await writeFile(path, JSON.stringify(workflow, null, 2), 'utf8');
   }
 
-  async captureDOM(options: CaptureOptions = {}): Promise<ElementCapture[]> { return this.domCapture.captureAll(options); }
+  async captureDOM(options: CaptureOptions = {}): Promise<ElementCapture[]> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const result = await this.domCapture.captureAll(options);
+    this.assertPageUnchanged(sessionId, targetId);
+    return result;
+  }
   /** Inspect the current page and recommend unique, comparatively stable locators. */
   async reviewLocators(options: CaptureOptions = {}): Promise<LocatorReviewReport> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const captures = await this.domCapture.captureAll(options);
+    this.assertPageUnchanged(sessionId, targetId);
     return new LocatorReviewEngine().review(captures);
   }
-  async inspectElement(locator: Locator): Promise<ElementCapture> { return this.domCapture.inspect(locator); }
+  async inspectElement(locator: Locator): Promise<ElementCapture> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const result = await this.domCapture.inspect(locator);
+    this.assertPageUnchanged(sessionId, targetId);
+    return result;
+  }
 
   /** Capture a portable element fingerprint and fallback locators for later recovery. */
   async createHealingSnapshot(locator: Locator): Promise<LocatorHealingSnapshot> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const capture = await this.domCapture.inspect(locator);
+    this.assertPageUnchanged(sessionId, targetId);
     return new LocatorSelfHealingEngine().createSnapshot(locator, capture);
   }
 
   /** Resolve a saved locator snapshot. This method never performs an action. */
   async resolveWithHealing(snapshot: LocatorHealingSnapshot, options: LocatorHealingOptions = {}): Promise<LocatorHealingResult> {
-    return new LocatorSelfHealingEngine().resolve(snapshot, this.locators, options);
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const result = await new LocatorSelfHealingEngine().resolve(snapshot, this.locators, options);
+    this.assertPageUnchanged(sessionId, targetId);
+    return result;
   }
   async getText(locator: Locator): Promise<string> {
     const sessionId = this.sessionId;
