@@ -2,8 +2,8 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `44c566afe97c0bfa4691e81b36b96259b2a55f0c`.
-**Latest verified CI:** Run [#191](https://github.com/autonava/autonava/actions/runs/50952957413) passed on this commit.
+**Current baseline:** `develop` at `f3c7a702a2ccb4554980e7b0dd55c6e3cb2f0e26`.
+**Latest verified CI:** Run [#197](https://github.com/autonava/autonava/actions/runs/50955293496) passed on this commit.
 **Status:** All Stage 3 workstreams and technical gates are complete. Stage 3/Alpha acceptance remains subject to explicit maintainer approval and release promotion.
 
 ## Architecture guardrail
@@ -63,7 +63,7 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
 2. Full CI passes on the current `develop` head.
-3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **8 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), [#184](https://github.com/autonava/autonava/actions/runs/50950476336), [#186](https://github.com/autonava/autonava/actions/runs/50951622257), [#189](https://github.com/autonava/autonava/actions/runs/50952314120), and [#191](https://github.com/autonava/autonava/actions/runs/50952957413) passed on their respective develop commits.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **9 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), [#184](https://github.com/autonava/autonava/actions/runs/50950476336), [#186](https://github.com/autonava/autonava/actions/runs/50951622257), [#189](https://github.com/autonava/autonava/actions/runs/50952314120), [#191](https://github.com/autonava/autonava/actions/runs/50952957413), and [#197](https://github.com/autonava/autonava/actions/runs/50955293496) passed on their respective develop commits.
 4. No known blocker or critical/high-severity reliability defect remains open.
 5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
 6. Maintainer explicitly approves the Stage 3 exit.
