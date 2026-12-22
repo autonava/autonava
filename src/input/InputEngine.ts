@@ -1,6 +1,7 @@
 import type { CdpClient } from '../cdp/CdpClient.js';
 import type { Locator, LocatorEngine } from '../dom/LocatorEngine.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { AutoNavaActionabilityError, AutoNavaStrictLocatorError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export interface ActionOptions {
   /** Maximum time to wait for the target to become attached, visible, enabled and stable. Defaults to 3000ms. */
@@ -62,15 +63,15 @@ export class InputEngine {
 
   private async first(locator: Locator) {
     const matches = await this.locators.find(locator);
-    if (matches.length === 0) throw new Error(`Element not found: ${JSON.stringify(locator)}`);
-    if (matches.length > 1) throw new Error(`Locator is ambiguous (${matches.length} matches): ${JSON.stringify(locator)}`);
+    if (matches.length === 0) throw new AutoNavaStrictLocatorError(`Element not found: ${JSON.stringify(locator)}`, { details: { operation: 'resolve', locator } });
+    if (matches.length > 1) throw new AutoNavaStrictLocatorError(`Locator is ambiguous (${matches.length} matches): ${JSON.stringify(locator)}`, { details: { operation: 'resolve', locator } });
     return matches[0]!;
   }
 
   private actionTimeout(options: ActionOptions = {}): number {
     const timeoutMs = options.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-      throw new Error('Action timeoutMs must be a positive finite number');
+      throw new AutoNavaValidationError('Action timeoutMs must be a positive finite number', { details: { operation: 'actionability', timeoutMs } });
     }
     return timeoutMs;
   }
@@ -99,7 +100,7 @@ export class InputEngine {
       if (remaining <= 0) break;
       await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
     }
-    throw new Error(`Timed out scrolling locator into view after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
+    throw new AutoNavaTimeoutError(`Timed out scrolling locator into view after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError, details: { operation: 'scrollIntoView', locator, timeoutMs, lastActionabilityState: lastError.message } });
   }
 
   private sameGeometry(a: ActionabilityResult, b: ActionabilityResult): boolean {
@@ -131,7 +132,7 @@ export class InputEngine {
       if (remaining <= 0) break;
       await delay(Math.min(ACTION_POLL_INTERVAL_MS, remaining));
     }
-    throw new Error(`Timed out waiting for ${action} target to become actionable after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError });
+    throw new AutoNavaTimeoutError(`Timed out waiting for ${action} target to become actionable after ${timeoutMs}ms; last condition: ${lastError.message}`, { cause: lastError, details: { operation: action, locator, timeoutMs, elapsedMs: timeoutMs, lastActionabilityState: lastError.message } });
   }
 
   /**
@@ -172,12 +173,12 @@ export class InputEngine {
     }, this.sessionId);
     if (result?.exceptionDetails) {
       const message = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Element actionability check failed';
-      throw new Error(message);
+      throw new AutoNavaActionabilityError(message, { details: { operation: action, locator } });
     }
     const value = result?.result?.value;
     if (!value || typeof value.x !== 'number' || typeof value.y !== 'number' ||
         typeof value.width !== 'number' || typeof value.height !== 'number') {
-      throw new Error('Element actionability check returned no usable geometry from Chromium');
+      throw new AutoNavaActionabilityError('Element actionability check returned no usable geometry from Chromium', { details: { operation: action, locator } });
     }
     return value as ActionabilityResult;
   }
@@ -237,13 +238,13 @@ export class InputEngine {
         selection.addRange(range);
         return true;
       }
-      throw new Error('Target does not support text clearing');
+      throw new AutoNavaActionabilityError('Target does not support text clearing', { details: { operation: 'clear', locator } });
     })()`;
     const selection = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
     if (selection?.exceptionDetails) {
-      throw new Error(selection.exceptionDetails.exception?.description ?? selection.exceptionDetails.text ?? 'Unable to select text for clearing');
+      throw new AutoNavaActionabilityError(selection.exceptionDetails.exception?.description ?? selection.exceptionDetails.text ?? 'Unable to select text for clearing', { details: { operation: 'clear', locator } });
     }
     if (selection?.result?.value === true) {
       await this.cdp.send('Input.dispatchKeyEvent', {
@@ -262,13 +263,13 @@ export class InputEngine {
       if (e instanceof HTMLFormElement) { e.requestSubmit(); return true; }
       if (e instanceof HTMLButtonElement && e.type === 'submit') { e.click(); return true; }
       if (e instanceof HTMLInputElement && (e.type === 'submit' || e.type === 'image')) { e.click(); return true; }
-      throw new Error('Submit locator must resolve to a form or submit control');
+      throw new AutoNavaStrictLocatorError('Submit locator must resolve to a form or submit control', { details: { operation: 'submit', locator } });
     })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', {
       expression, contextId: this.contextId, returnByValue: true, awaitPromise: true
     }, this.sessionId);
     if (result.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Form submission failed');
+      throw new AutoNavaStrictLocatorError(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Form submission failed', { details: { operation: 'submit', locator } });
     }
   }
 
@@ -292,7 +293,7 @@ export class InputEngine {
     })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression }, this.sessionId);
     if (result?.exceptionDetails) {
-      throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Unable to focus the target element');
+      throw new AutoNavaActionabilityError(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Unable to focus the target element', { details: { operation: 'focus', locator } });
     }
   }
 }

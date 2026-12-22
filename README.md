@@ -102,6 +102,25 @@ await browser.type({ type: 'id', value: 'email' }, 'qa@example.com', { timeoutMs
 
 Readiness checks may be retried before an action is dispatched. AutoNava does not automatically replay a click or typing operation after dispatch begins, because the result may be uncertain and replaying could duplicate a side effect.
 
+## Error handling
+
+AutoNava exposes stable error classes and machine-readable `code` values so callers can distinguish timeouts, closed browser targets, strict-locator failures, actionability failures, navigation failures, protocol failures and invalid options.
+
+```ts
+import { AutoNavaTimeoutError } from 'autonava-core';
+
+try {
+  await browser.click({ type: 'id', value: 'save' }, { timeoutMs: 2000 });
+} catch (error) {
+  if (error instanceof AutoNavaTimeoutError) {
+    console.error(error.code, error.details.lastActionabilityState);
+  }
+  throw error;
+}
+```
+
+Error metadata is diagnostic context (operation, locator, target/session, timeout and last readiness condition); it does not include typed input values.
+
 ## Tab management
 
 AutoNava can manage multiple Chromium tabs. The browser API controls one active tab at a time; switching tabs updates the active CDP session and locator engines.
