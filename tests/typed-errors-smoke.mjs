@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import {
   AutoNavaBrowser,
+  AutoNavaActionabilityError,
   AutoNavaBrowserClosedError,
   AutoNavaError,
+  AutoNavaEvaluationError,
+  AutoNavaNavigationError,
   AutoNavaProtocolError,
   AutoNavaStrictLocatorError,
   AutoNavaTargetClosedError,
@@ -28,9 +31,19 @@ try {
       assert.equal(error.details.operation, 'click');
       assert.deepEqual(error.details.locator, { type: 'id', value: 'hidden' });
       assert.equal(error.details.timeoutMs, 120);
-      assert.ok(error.cause instanceof Error, 'timeout should retain the last readiness failure');
+      assert.ok(error.cause instanceof AutoNavaActionabilityError, 'timeout should retain a typed last readiness failure');
       return true;
     }
+  );
+
+  await assert.rejects(
+    browser.evaluate("throw new Error('page evaluation failure')"),
+    error => error instanceof AutoNavaEvaluationError && error.code === 'AUTONAVA_EVALUATION'
+  );
+
+  await assert.rejects(
+    browser.waitForNavigation({ timeoutMs: 120 }),
+    error => error instanceof AutoNavaTimeoutError && error.details.operation === 'waitForNavigation'
   );
 
   await assert.rejects(
