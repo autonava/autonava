@@ -8,7 +8,7 @@ async function clearWithPlatform(platform) {
       commands.push({ method, params });
       if (method === 'Runtime.evaluate') {
         if (params.expression?.includes('getBoundingClientRect')) {
-          return { result: { value: { x: 0, y: 0, width: 20, height: 10 } } };
+          return { result: { value: { ready: true, x: 0, y: 0, width: 20, height: 10 } } };
         }
         return { result: { value: true } };
       }

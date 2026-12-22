@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import { LocatorSelfHealingEngine } from '../dist/src/dom/LocatorSelfHealingEngine.js';
+import { AutoNavaValidationError } from '../dist/src/index.js';
 
 const engine = new LocatorSelfHealingEngine();
+await assert.rejects(
+  engine.resolve(null, { async find() { return []; } }),
+  error => error instanceof AutoNavaValidationError && error.code === 'AUTONAVA_VALIDATION' && error.details.reason === 'INVALID_SNAPSHOT'
+);
+const validShape = { version: 1, originalLocator: { type: 'id', value: 'x' }, fingerprint: { tagName: 'button', attributes: {} }, candidates: [] };
+await assert.rejects(
+  engine.resolve(validShape, { async find() { return []; } }, { minConfidence: 1.5 }),
+  error => error instanceof AutoNavaValidationError && error.code === 'AUTONAVA_VALIDATION' && error.details.reason === 'INVALID_CONFIDENCE'
+);
 const capture = {
   tagName: 'button',
   id: 'save-123456',

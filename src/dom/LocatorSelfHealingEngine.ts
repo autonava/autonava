@@ -1,5 +1,6 @@
 import type { ElementCapture, LocatorCandidate } from './DOMCaptureEngine.js';
 import type { ElementMatch, Locator, LocatorEngine } from './LocatorEngine.js';
+import { AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export interface LocatorFingerprint {
   tagName: string;
@@ -103,11 +104,11 @@ export class LocatorSelfHealingEngine {
     options: LocatorHealingOptions = {}
   ): Promise<LocatorHealingResult> {
     if (!snapshot || snapshot.version !== 1 || !snapshot.fingerprint || !Array.isArray(snapshot.candidates)) {
-      throw new Error('Invalid or unsupported locator healing snapshot');
+      throw new AutoNavaValidationError('Invalid or unsupported locator healing snapshot', { details: { operation: 'resolveWithHealing', reason: 'INVALID_SNAPSHOT' } });
     }
     const minConfidence = options.minConfidence ?? 0.75;
     if (!Number.isFinite(minConfidence) || minConfidence < 0 || minConfidence > 1) {
-      throw new Error('minConfidence must be between 0 and 1');
+      throw new AutoNavaValidationError('minConfidence must be between 0 and 1', { details: { operation: 'resolveWithHealing', minConfidence, reason: 'INVALID_CONFIDENCE' } });
     }
 
     const attempts: LocatorHealingAttempt[] = [];

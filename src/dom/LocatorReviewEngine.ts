@@ -1,5 +1,6 @@
 import type { ElementCapture, LocatorCandidate } from './DOMCaptureEngine.js';
 import type { Locator } from './LocatorEngine.js';
+import { AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export type LocatorReviewSeverity = 'error' | 'warning' | 'info';
 
@@ -75,7 +76,7 @@ const reasonFor = (candidate: LocatorCandidate): string => {
  */
 export class LocatorReviewEngine {
   review(captures: ElementCapture[]): LocatorReviewReport {
-    if (!Array.isArray(captures)) throw new Error('Locator review input must be an array of DOM captures');
+    if (!Array.isArray(captures)) throw new AutoNavaValidationError('Locator review input must be an array of DOM captures', { details: { operation: 'reviewLocators' } });
 
     const items = captures.map(capture => this.reviewElement(capture));
     const elementsWithRecommendations = items.filter(item => item.recommended).length;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AutoNavaBrowser } from '../dist/src/index.js';
+import { AutoNavaBrowser, AutoNavaNavigationError } from '../dist/src/index.js';
 
 class RecoveryCdp {
   listeners = new Map();
@@ -71,5 +71,33 @@ Object.defineProperty(browser, 'launcher', { value: { close: async () => {} } })
 await browser.close();
 assert.equal([...cdp.listeners.values()].reduce((total, listeners) => total + listeners.size, 0), 0,
   'browser shutdown must remove page-context listeners');
+
+// Repeated invalidation must terminate with a typed navigation error rather
+// than leaving the caller in an unbounded recovery loop.
+const unstableBrowser = new AutoNavaBrowser();
+const unstableCdp = new RecoveryCdp();
+Object.defineProperty(unstableBrowser, 'cdp', { value: unstableCdp });
+Object.defineProperty(unstableBrowser, 'launcher', { value: { close: async () => {} } });
+unstableBrowser.sessionId = 'session-one';
+unstableBrowser.targetId = 'unstable-target';
+unstableBrowser.contextId = 12;
+unstableBrowser.mainFrameId = 'main-frame';
+unstableBrowser.initializeEngines();
+let unstableRefreshes = 0;
+unstableBrowser.refreshExecutionContext = async () => {
+  unstableRefreshes += 1;
+  unstableBrowser.executionContextInvalidated = true;
+  unstableBrowser.executionContextInvalidationVersion += 1;
+};
+unstableBrowser.executionContextInvalidated = true;
+await assert.rejects(
+  unstableBrowser.evaluate('1 + 1'),
+  error => error instanceof AutoNavaNavigationError &&
+    error.code === 'AUTONAVA_NAVIGATION' &&
+    error.details.recoveryAttempts === 5
+);
+assert.equal(unstableRefreshes, 5, 'context recovery must stop at its configured retry bound');
+unstableCdp.close = async () => {};
+await unstableBrowser.close();
 
 console.log('AutoNava execution context recovery smoke tests: PASS');

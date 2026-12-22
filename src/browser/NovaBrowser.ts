@@ -8,6 +8,8 @@ import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHeali
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
+
+const MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS = 5;
 import { AutoNavaBrowserClosedError, AutoNavaEvaluationError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaStrictLocatorError, AutoNavaTargetClosedError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
@@ -62,6 +64,8 @@ export class NovaBrowser {
   private pageOperationsIdleWaiters: Array<() => void> = [];
   private pageTransitionActive = false;
   private pageTransitionWaiters: Array<() => void> = [];
+  private pageGeneration = 0;
+  private pageGenerationWaiters = new Set<() => void>();
   private closed = false;
   private executionContextInvalidated = false;
   private executionContextInvalidationVersion = 0;
@@ -143,7 +147,7 @@ export class NovaBrowser {
     if (this.executionContextRecovery) return this.executionContextRecovery;
 
     const recovery = (async () => {
-      while (this.executionContextInvalidated) {
+      for (let attempt = 1; this.executionContextInvalidated && attempt <= MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS; attempt += 1) {
         const sessionId = this.sessionId;
         const targetId = this.targetId;
         const invalidationVersion = this.executionContextInvalidationVersion;
@@ -151,10 +155,21 @@ export class NovaBrowser {
         await this.refreshExecutionContext(sessionId);
         this.assertPageUnchanged(sessionId, targetId);
         // A second navigation/context-destroyed event may arrive while the
-        // isolated world is being created. Repeat rather than publishing a
-        // context that was invalidated during recovery.
-        if (invalidationVersion !== this.executionContextInvalidationVersion) continue;
+        // isolated world is being created. Retry only a bounded number of times.
+        if (invalidationVersion !== this.executionContextInvalidationVersion) {
+          if (attempt === MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS) {
+            throw new AutoNavaNavigationError('Execution context did not stabilise after repeated invalidation', {
+              details: { operation: 'ensureExecutionContext', targetId, sessionId, recoveryAttempts: attempt }
+            });
+          }
+          continue;
+        }
         this.initializeEngines();
+      }
+      if (this.executionContextInvalidated) {
+        throw new AutoNavaNavigationError('Execution context could not be recovered within the retry limit', {
+          details: { operation: 'ensureExecutionContext', targetId: this.targetId, sessionId: this.sessionId, recoveryAttempts: MAX_EXECUTION_CONTEXT_RECOVERY_ATTEMPTS }
+        });
       }
     })();
     this.executionContextRecovery = recovery;
@@ -319,6 +334,8 @@ export class NovaBrowser {
 
       this.sessionId = nextSessionId;
       this.targetId = targetId;
+      this.pageGeneration += 1;
+      for (const notify of this.pageGenerationWaiters) notify();
       this.mainFrameId = context.frameId;
       this.mainFrameLoaderId = context.loaderId;
       this.contextId = context.contextId;
@@ -363,6 +380,8 @@ export class NovaBrowser {
     if (!this.targetId) throw new AutoNavaTargetClosedError('No active page is available to observe popups', { details: { operation: 'waitForPopup' } });
 
     const openerId = this.targetId;
+    const openerSessionId = this.sessionId;
+    const openerGeneration = this.pageGeneration;
     this.popupWaiterActive = true;
 
     let info: BrowserPageInfo;
@@ -370,6 +389,8 @@ export class NovaBrowser {
       info = await new Promise<BrowserPageInfo>((resolve, reject) => {
         let settled = false;
         let off = () => {};
+        let offPageGeneration = () => {};
+        let offOriginDetach = () => {};
         let timer: NodeJS.Timeout | undefined;
         let pollTimer: NodeJS.Timeout | undefined;
         let polling = false;
@@ -378,6 +399,8 @@ export class NovaBrowser {
 
         const cleanup = (): void => {
           off();
+          offPageGeneration();
+          offOriginDetach();
           if (timer) clearTimeout(timer);
           if (pollTimer) clearTimeout(pollTimer);
           this.popupWaiterActive = false;
@@ -389,6 +412,23 @@ export class NovaBrowser {
           if (error) reject(error);
           else resolve(result!);
         };
+
+        const onPageGeneration = (): void => {
+          if (this.pageGeneration !== openerGeneration) {
+            finish(new AutoNavaNavigationError('The active page changed while waiting for a popup', {
+              details: { operation: 'waitForPopup', targetId: openerId, sessionId: openerSessionId }
+            }));
+          }
+        };
+        this.pageGenerationWaiters.add(onPageGeneration);
+        offPageGeneration = () => this.pageGenerationWaiters.delete(onPageGeneration);
+        offOriginDetach = this.cdp.on('Target.detachedFromTarget', params => {
+          if (params.sessionId === openerSessionId) {
+            finish(new AutoNavaTargetClosedError('The popup opener page was detached while waiting for a popup', {
+              details: { operation: 'waitForPopup', targetId: openerId, sessionId: openerSessionId }
+            }));
+          }
+        });
 
         // Subscribe synchronously, before the first CDP request. The caller can
         // trigger the popup immediately after waitForPopup() returns; taking
@@ -451,6 +491,11 @@ export class NovaBrowser {
       throw error;
     }
 
+    if (this.pageGeneration !== openerGeneration || this.sessionId !== openerSessionId || this.targetId !== openerId) {
+      throw new AutoNavaNavigationError('The active page changed while waiting for a popup', {
+        details: { operation: 'waitForPopup', targetId: openerId, sessionId: openerSessionId }
+      });
+    }
     if (switchTo) {
       await this.switchPage(info.targetId);
     }
@@ -540,105 +585,106 @@ export class NovaBrowser {
   }
 
   async open(url: string): Promise<void> {
-    await this.waitForPageReady();
-    const sessionId = this.sessionId;
-    const targetId = this.targetId;
-    const frameId = this.mainFrameId;
-    if (!sessionId || !targetId || !frameId) throw new AutoNavaTargetClosedError('No active page is available for navigation', { details: { operation: 'waitForNavigation' } });
-    const normalizedRequestedUrl = (() => {
-      try { return new URL(url).href; } catch { return url; }
-    })();
-    const matchesRequestedUrl = (candidate: string): boolean => {
-      try { return new URL(candidate).href === normalizedRequestedUrl; }
-      catch { return candidate === url; }
-    };
-
-    let expectedLoaderId: string | undefined;
-    let navigationResponseReceived = false;
-    const observedLoaders = new Set<string>();
-    const observedSameDocumentUrls = new Set<string>();
-    let settled = false;
-    let offLifecycle = () => {};
-    let offWithinDocument = () => {};
-    let offDetached = () => {};
-    let offDisconnected = () => {};
-    let timer: NodeJS.Timeout | undefined;
-    let complete!: (error?: Error) => void;
-
-    const navigationReady = new Promise<void>((resolve, reject) => {
-      const finish = (error?: Error): void => {
-        if (settled) return;
-        settled = true;
-        offLifecycle();
-        offWithinDocument();
-        offDetached();
-        offDisconnected();
-        if (timer) clearTimeout(timer);
-        if (error) reject(error);
-        else resolve();
+      return this.runPageOperation(async () => {
+      const sessionId = this.sessionId;
+      const targetId = this.targetId;
+      const frameId = this.mainFrameId;
+      if (!sessionId || !targetId || !frameId) throw new AutoNavaTargetClosedError('No active page is available for navigation', { details: { operation: 'waitForNavigation' } });
+      const normalizedRequestedUrl = (() => {
+        try { return new URL(url).href; } catch { return url; }
+      })();
+      const matchesRequestedUrl = (candidate: string): boolean => {
+        try { return new URL(candidate).href === normalizedRequestedUrl; }
+        catch { return candidate === url; }
       };
-      complete = finish;
-
-      // Page.loadEventFired has no loader or frame identity. Use lifecycle
-      // events instead and correlate the event with Page.navigate's loaderId.
-      offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
-        if (eventSessionId !== sessionId || sessionId !== this.sessionId) return;
-        if (params.frameId !== frameId || params.name !== 'load' || typeof params.loaderId !== 'string') return;
-        observedLoaders.add(params.loaderId);
-        if (expectedLoaderId && params.loaderId === expectedLoaderId) finish();
+  
+      let expectedLoaderId: string | undefined;
+      let navigationResponseReceived = false;
+      const observedLoaders = new Set<string>();
+      const observedSameDocumentUrls = new Set<string>();
+      let settled = false;
+      let offLifecycle = () => {};
+      let offWithinDocument = () => {};
+      let offDetached = () => {};
+      let offDisconnected = () => {};
+      let timer: NodeJS.Timeout | undefined;
+      let complete!: (error?: Error) => void;
+  
+      const navigationReady = new Promise<void>((resolve, reject) => {
+        const finish = (error?: Error): void => {
+          if (settled) return;
+          settled = true;
+          offLifecycle();
+          offWithinDocument();
+          offDetached();
+          offDisconnected();
+          if (timer) clearTimeout(timer);
+          if (error) reject(error);
+          else resolve();
+        };
+        complete = finish;
+  
+        // Page.loadEventFired has no loader or frame identity. Use lifecycle
+        // events instead and correlate the event with Page.navigate's loaderId.
+        offLifecycle = this.cdp.on('Page.lifecycleEvent', (params, eventSessionId) => {
+          if (eventSessionId !== sessionId || sessionId !== this.sessionId) return;
+          if (params.frameId !== frameId || params.name !== 'load' || typeof params.loaderId !== 'string') return;
+          observedLoaders.add(params.loaderId);
+          if (expectedLoaderId && params.loaderId === expectedLoaderId) finish();
+        });
+        offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
+          if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
+          if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
+          if (navigationResponseReceived && !expectedLoaderId && typeof params.url === 'string' && matchesRequestedUrl(params.url)) finish();
+        });
+        offDetached = this.cdp.on('Target.detachedFromTarget', params => {
+          if (params.sessionId === sessionId) {
+            complete(new AutoNavaTargetClosedError(`Browser page ${targetId} was detached while navigating to ${url}`, { details: { operation: 'open', targetId, sessionId, url } }));
+          }
+        });
+        offDisconnected = this.cdp.on('CDP.disconnected', () => {
+          complete(new AutoNavaProtocolError(`CDP connection closed while navigating to ${url}`, { details: { operation: 'open', targetId, sessionId, url } }));
+        });
+        timer = setTimeout(() => {
+          finish(new AutoNavaTimeoutError(`Timed out waiting for navigation to complete: ${url}`, { details: { operation: 'open', targetId, sessionId, url, timeoutMs: 10000 } }));
+        }, 10000);
+        timer.unref?.();
       });
-      offWithinDocument = this.cdp.on('Page.navigatedWithinDocument', (params, eventSessionId) => {
-        if (eventSessionId !== sessionId || sessionId !== this.sessionId || params.frameId !== frameId) return;
-        if (typeof params.url === 'string') observedSameDocumentUrls.add(params.url);
-        if (navigationResponseReceived && !expectedLoaderId && typeof params.url === 'string' && matchesRequestedUrl(params.url)) finish();
-      });
-      offDetached = this.cdp.on('Target.detachedFromTarget', params => {
-        if (params.sessionId === sessionId) {
-          complete(new AutoNavaTargetClosedError(`Browser page ${targetId} was detached while navigating to ${url}`, { details: { operation: 'open', targetId, sessionId, url } }));
+      // The navigation timeout can fire while Page.navigate is still pending.
+      // Attach a rejection handler now; the original promise remains awaitable below.
+      void navigationReady.catch(() => undefined);
+  
+      try {
+        const result = await this.cdp.send<{ errorText?: string; frameId?: string; loaderId?: string; isDownload?: boolean }>(
+          'Page.navigate', { url }, sessionId
+        );
+        if (result.errorText) throw new AutoNavaNavigationError(`Navigation failed: ${result.errorText}`, { details: { operation: 'open', targetId, sessionId, url } });
+        if (result.frameId && result.frameId !== frameId) {
+          throw new AutoNavaNavigationError('Navigation completed for a different frame than the active main frame', { details: { operation: 'open', targetId, sessionId, url } });
         }
-      });
-      offDisconnected = this.cdp.on('CDP.disconnected', () => {
-        complete(new AutoNavaProtocolError(`CDP connection closed while navigating to ${url}`, { details: { operation: 'open', targetId, sessionId, url } }));
-      });
-      timer = setTimeout(() => {
-        finish(new AutoNavaTimeoutError(`Timed out waiting for navigation to complete: ${url}`, { details: { operation: 'open', targetId, sessionId, url, timeoutMs: 10000 } }));
-      }, 10000);
-      timer.unref?.();
-    });
-    // The navigation timeout can fire while Page.navigate is still pending.
-    // Attach a rejection handler now; the original promise remains awaitable below.
-    void navigationReady.catch(() => undefined);
-
-    try {
-      const result = await this.cdp.send<{ errorText?: string; frameId?: string; loaderId?: string; isDownload?: boolean }>(
-        'Page.navigate', { url }, sessionId
-      );
-      if (result.errorText) throw new AutoNavaNavigationError(`Navigation failed: ${result.errorText}`, { details: { operation: 'open', targetId, sessionId, url } });
-      if (result.frameId && result.frameId !== frameId) {
-        throw new AutoNavaNavigationError('Navigation completed for a different frame than the active main frame', { details: { operation: 'open', targetId, sessionId, url } });
+        if (result.isDownload) throw new AutoNavaNavigationError('Navigation resulted in a download instead of a document load', { details: { operation: 'open', targetId, sessionId, url } });
+  
+        expectedLoaderId = result.loaderId;
+        navigationResponseReceived = true;
+        if (expectedLoaderId && observedLoaders.has(expectedLoaderId)) complete();
+        else if (!expectedLoaderId && [...observedSameDocumentUrls].some(matchesRequestedUrl)) complete();
+  
+        await navigationReady;
+      } catch (error) {
+        complete(error instanceof Error ? error : new Error(String(error)));
+        await navigationReady.catch(() => undefined);
+        throw error;
       }
-      if (result.isDownload) throw new AutoNavaNavigationError('Navigation resulted in a download instead of a document load', { details: { operation: 'open', targetId, sessionId, url } });
-
-      expectedLoaderId = result.loaderId;
-      navigationResponseReceived = true;
-      if (expectedLoaderId && observedLoaders.has(expectedLoaderId)) complete();
-      else if (!expectedLoaderId && [...observedSameDocumentUrls].some(matchesRequestedUrl)) complete();
-
-      await navigationReady;
-    } catch (error) {
-      complete(error instanceof Error ? error : new Error(String(error)));
-      await navigationReady.catch(() => undefined);
-      throw error;
-    }
-
-    if (sessionId !== this.sessionId) {
-      throw new AutoNavaNavigationError('The active browser page changed while navigation was in progress', { details: { operation: 'open', targetId, sessionId, url } });
-    }
-    await this.refreshExecutionContext(sessionId);
-    if (sessionId !== this.sessionId) {
-      throw new AutoNavaNavigationError('The active browser page changed while navigation was in progress', { details: { operation: 'open', targetId, sessionId, url } });
-    }
-    this.initializeEngines();
+  
+      if (sessionId !== this.sessionId) {
+        throw new AutoNavaNavigationError('The active browser page changed while navigation was in progress', { details: { operation: 'open', targetId, sessionId, url } });
+      }
+      await this.refreshExecutionContext(sessionId);
+      if (sessionId !== this.sessionId) {
+        throw new AutoNavaNavigationError('The active browser page changed while navigation was in progress', { details: { operation: 'open', targetId, sessionId, url } });
+      }
+      this.initializeEngines();
+    });
   }
 
   /**
@@ -1046,12 +1092,15 @@ export class NovaBrowser {
   }
 
   async startRecording(options: RecorderOptions = {}): Promise<void> {
-    await this.waitForPageReady();
-    if (!this.recorder) this.recorder = new NovaRecorder(this.cdp, this.sessionId, options);
-    if (this.recorder.isRecording()) throw new AutoNavaValidationError('AutoNava recording is already active', { details: { operation: 'startRecording' } });
-    await this.recorder.start();
+    return this.runPageOperation(async () => {
+      if (!this.recorder) this.recorder = new NovaRecorder(this.cdp, this.sessionId, options);
+      if (this.recorder.isRecording()) throw new AutoNavaValidationError('AutoNava recording is already active', { details: { operation: 'startRecording' } });
+      await this.recorder.start();
+    });
   }
-  async stopRecording(): Promise<RecordedStep[]> { await this.waitForPageReady(); return this.recorder ? this.recorder.stop() : []; }
+  async stopRecording(): Promise<RecordedStep[]> {
+    return this.runPageOperation(async () => this.recorder ? this.recorder.stop() : []);
+  }
   getRecordedSteps(): RecordedStep[] { return this.recorder?.getSteps() ?? []; }
   clearRecording(): void { this.recorder?.clear(); }
   async saveRecording(path: string): Promise<void> {

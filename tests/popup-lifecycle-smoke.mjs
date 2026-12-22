@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { AutoNavaBrowser } from '../dist/src/index.js';
+import { AutoNavaBrowser, AutoNavaNavigationError } from '../dist/src/index.js';
 
 const browser = await AutoNavaBrowser.launch({ headless: true });
 try {
@@ -22,7 +22,18 @@ try {
   assert.equal(firstPopup.openerId, openerId);
   assert.equal(browser.activePageId(), firstPopup.targetId);
 
+  // A popup waiter is bound to its originating page generation. Switching
+  // tabs while it waits must reject promptly instead of adopting an unrelated popup.
+  const interruptedPopupWait = browser.waitForPopup({ timeoutMs: 5000 });
+  const interruptedPopupRejection = assert.rejects(
+    interruptedPopupWait,
+    error => error instanceof AutoNavaNavigationError &&
+      error.code === 'AUTONAVA_NAVIGATION' &&
+      error.details.operation === 'waitForPopup'
+  );
   await browser.switchPage(openerId);
+  await interruptedPopupRejection;
+
   const secondPromise = browser.waitForPopup({ timeoutMs: 5000 });
   await browser.click({ type: 'id', value: 'open-popup-two' });
   const secondPopup = await secondPromise;
