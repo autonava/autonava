@@ -46,7 +46,7 @@ browser.initializeEngines();
 cdp.emit('Runtime.executionContextsCleared', {}, 'session-one');
 assert.equal(await browser.evaluate('1 + 1'), 'recovered');
 assert.equal(refreshes, 1, 'the next page operation must refresh an invalidated execution context');
-assert.equal(engineInitializations, 1, 'page-bound engines must be rebuilt with the new context');
+assert.equal(engineInitializations, 2, 'page-bound engines must be rebuilt once after the initial engine setup');
 
 // Events from an inactive session must not invalidate the current page.
 cdp.emit('Runtime.executionContextsCleared', {}, 'old-session');
