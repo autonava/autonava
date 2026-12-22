@@ -97,6 +97,7 @@ await assert.rejects(
     error.details.recoveryAttempts === 5
 );
 assert.equal(unstableRefreshes, 5, 'context recovery must stop at its configured retry bound');
+unstableCdp.close = async () => {};
 await unstableBrowser.close();
 
 console.log('AutoNava execution context recovery smoke tests: PASS');
