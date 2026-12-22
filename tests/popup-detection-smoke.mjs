@@ -50,11 +50,12 @@ try {
   // A new page with no opener must not be mistaken for this popup by default.
   await browser.switchPage(openerId);
   const unrelatedWait = browser.waitForPopup({ timeoutMs: 250, switchTo: false });
-  const unrelatedPageId = await browser.newPage('about:blank');
-  await assert.rejects(
+  const unrelatedRejection = assert.rejects(
     unrelatedWait,
     error => error instanceof AutoNavaNavigationError && error.code === 'AUTONAVA_NAVIGATION' && error.details.operation === 'waitForPopup'
   );
+  const unrelatedPageId = await browser.newPage('about:blank');
+  await unrelatedRejection;
   await browser.closePage(unrelatedPageId);
   await browser.switchPage(openerId);
 
