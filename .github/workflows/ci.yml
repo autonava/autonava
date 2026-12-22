@@ -62,6 +62,9 @@ jobs:
       - name: Run navigation wait tests
         run: node tests/wait-for-navigation-smoke.mjs
 
+      - name: Run execution context recovery tests
+        run: node tests/execution-context-recovery-smoke.mjs
+
       - name: Run navigation event correlation tests
         run: node tests/open-navigation-smoke.mjs
 
