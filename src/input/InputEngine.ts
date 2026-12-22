@@ -212,7 +212,11 @@ export class InputEngine {
     await this.waitForActionable(locator, 'clear', deadline, timeoutMs);
     const expression = `(() => {
       const e = ${deepResolveExpression(locator)};
+      if (!e.isConnected) throw new Error('Element is detached from the document');
       e.focus();
+      const root = e.getRootNode();
+      const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+      if (active !== e && !(active && e.contains(active))) throw new Error('Element could not receive focus');
       if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) {
         try {
           e.setSelectionRange(0, e.value.length);
