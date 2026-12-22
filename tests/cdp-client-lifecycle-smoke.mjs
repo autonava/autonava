@@ -10,6 +10,7 @@ class FakeWebSocket {
   listeners = new Map();
   sent = [];
   sendError;
+  deferClose = false;
 
   addEventListener(name, callback) {
     const set = this.listeners.get(name) ?? new Set();
@@ -34,6 +35,14 @@ class FakeWebSocket {
     this.emit('message', { data: JSON.stringify({ id, result }) });
   }
   close() {
+    if (this.deferClose) {
+      this.readyState = FakeWebSocket.CLOSING;
+      return;
+    }
+    this.readyState = FakeWebSocket.CLOSED;
+    this.emit('close');
+  }
+  finishClose() {
     this.readyState = FakeWebSocket.CLOSED;
     this.emit('close');
   }
@@ -46,6 +55,16 @@ const createClient = () => {
   const socket = new FakeWebSocket();
   const client = new CdpClient(() => socket);
   return { client, socket };
+};
+
+const createReconnectableClient = () => {
+  const sockets = [];
+  const client = new CdpClient(() => {
+    const socket = new FakeWebSocket();
+    sockets.push(socket);
+    return socket;
+  });
+  return { client, sockets };
 };
 
 // A normal command resolves and its timer is cleared.
@@ -177,6 +196,80 @@ const createClient = () => {
   await client.close();
   assert.equal(notifications, 1);
   assert.equal(socket.readyState, FakeWebSocket.CLOSED);
+}
+
+
+/*
+ * A closing old socket must not affect a newly established connection.
+ * The delayed close event models the asynchronous WebSocket CLOSING state.
+ */
+{
+  const { client, sockets } = createReconnectableClient();
+  const firstConnect = client.connect('ws://first');
+  const first = sockets[0];
+  first.open();
+  await firstConnect;
+  first.deferClose = true;
+  await client.close();
+  assert.equal(first.readyState, FakeWebSocket.CLOSING);
+
+  const secondConnect = client.connect('ws://second');
+  const second = sockets[1];
+  second.open();
+  await secondConnect;
+  let disconnects = 0;
+  client.on('CDP.disconnected', () => { disconnects += 1; });
+
+  const pending = client.send('Browser.getVersion');
+  const command = second.sent.at(-1);
+  first.finishClose();
+  assert.equal(disconnects, 0, 'stale close must not notify the new connection');
+  second.respond(command.id, { product: 'Chrome/reconnected' });
+  assert.deepEqual(await pending, { product: 'Chrome/reconnected' });
+  await client.close();
+}
+
+/* A post-connect socket error detaches the failed transport and rejects work. */
+{
+  const { client, sockets } = createReconnectableClient();
+  const firstConnect = client.connect('ws://error-after-open');
+  const first = sockets[0];
+  first.open();
+  await firstConnect;
+  let disconnects = 0;
+  client.on('CDP.disconnected', () => { disconnects += 1; });
+  const pending = client.send('Page.enable');
+  first.fail();
+  await assert.rejects(pending, /connection error/);
+  assert.equal(disconnects, 1);
+  await assert.rejects(client.send('Runtime.enable'), /socket is not open/);
+
+  const secondConnect = client.connect('ws://after-error');
+  const second = sockets[1];
+  second.open();
+  await secondConnect;
+  first.finishClose();
+  assert.equal(disconnects, 1, 'late close after error must not notify twice');
+  const recovered = client.send('Browser.getVersion');
+  const command = second.sent.at(-1);
+  second.respond(command.id, { product: 'Chrome/recovered' });
+  assert.deepEqual(await recovered, { product: 'Chrome/recovered' });
+  await client.close();
+}
+
+/* Repeated reconnect/fault cycles settle each pending command exactly once. */
+{
+  const { client, sockets } = createReconnectableClient();
+  for (let index = 0; index < 25; index += 1) {
+    const connecting = client.connect(`ws://stress-${index}`);
+    const socket = sockets[index];
+    socket.open();
+    await connecting;
+    const pending = client.send('Runtime.evaluate');
+    socket.fail();
+    await assert.rejects(pending, /connection error/);
+    assert.equal(client['pending'].size, 0, 'failed transport must leave no pending commands');
+  }
 }
 
 console.log('AutoNava CDP client lifecycle tests: PASS');
