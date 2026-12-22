@@ -146,6 +146,9 @@ exec sleep 30
     assert.equal(timeoutLauncher.userDataDir, undefined);
     assert.equal(timeoutLauncher.browserWebSocketUrl, undefined);
     assert.equal(timeoutLauncher.process, undefined);
+    const timeoutPid = Number(await readFile(timeoutPidMarker, 'utf8'));
+    assert.throws(() => process.kill(timeoutPid, 0), { code: 'ESRCH' },
+      'startup timeout must terminate the Chromium child process');
 
     // A process that exits before publishing DevToolsActivePort must fail
     // immediately and release the temporary profile.
