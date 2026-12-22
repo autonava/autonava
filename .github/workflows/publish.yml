@@ -39,8 +39,8 @@ jobs:
             exit 1
           fi
 
-          ASSOCIATED_PRS="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")"
-          PR_NUMBER="$(jq -r '[.[] | select(.merged_at != null)] | sort_by(.merged_at) | last | .number // empty' <<<"$ASSOCIATED_PRS")"
+          ASSOCIATED_PRS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls")"
+          PR_NUMBER="$(jq -r 'add | map(select(.merged_at != null)) | sort_by(.merged_at) | last | .number // empty' <<<"$ASSOCIATED_PRS")"
           if [[ -z "$PR_NUMBER" ]]; then
             echo "::error::Refusing to publish: no merged pull request is associated with this release commit."
             exit 1
@@ -49,8 +49,8 @@ jobs:
           PR_DATA="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"
           PR_AUTHOR="$(jq -r '.user.login' <<<"$PR_DATA")"
           PR_HEAD_SHA="$(jq -r '.head.sha' <<<"$PR_DATA")"
-          REVIEWS="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews")"
-          APPROVALS="$(jq --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" '[.[] | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head) | .user.login] | unique | length' <<<"$REVIEWS")"
+          REVIEWS="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews")"
+          APPROVALS="$(jq --arg author "$PR_AUTHOR" --arg head "$PR_HEAD_SHA" 'add | [ .[] | select(.state == "APPROVED" and .user.login != $author and .commit_id == $head) | .user.login ] | unique | length' <<<"$REVIEWS")"
           if [[ "$APPROVALS" -lt 1 ]]; then
             echo "::error::Refusing to publish: the merged pull request has no approval on its final head commit from someone other than its author."
             exit 1
