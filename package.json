@@ -1,6 +1,6 @@
 {
   "name": "autonava-core",
-  "version": "0.5.0-alpha.1",
+  "version": "0.5.0-alpha.2",
   "description": "Independent, native-protocol browser automation engine for Chromium",
   "type": "module",
   "license": "MIT",
