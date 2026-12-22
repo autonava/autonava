@@ -65,6 +65,9 @@ jobs:
       - name: Run execution context recovery tests
         run: node tests/execution-context-recovery-smoke.mjs
 
+      - name: Run atomic page activation regression tests
+        run: node tests/page-activation-rollback-smoke.mjs
+
       - name: Run navigation event correlation tests
         run: node tests/open-navigation-smoke.mjs
 
