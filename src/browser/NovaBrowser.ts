@@ -235,6 +235,7 @@ export class NovaBrowser {
    * to that page. Set switchTo:false to only observe the new target.
    */
   async waitForPopup(options: PopupWaitOptions = {}): Promise<BrowserPageInfo> {
+    await this.waitForPageReady();
     const timeoutMs = options.timeoutMs ?? 10000;
     const switchTo = options.switchTo ?? true;
     const allowUnverified = options.allowUnverified ?? false;
@@ -747,22 +748,27 @@ export class NovaBrowser {
 
   async wait(ms: number): Promise<void> { await delay(ms); }
   async waitFor(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.waitForPageReady();
     const engine = this.locators;
     await this.pollUntilOnPage(async () => (await engine.count(locator)) > 0, timeoutMs, `Timed out waiting for element: ${JSON.stringify(locator)}`);
   }
   async waitForVisible(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.waitForPageReady();
     const engine = this.locators;
     await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !!m[0]!.rect && m[0]!.rect!.width > 0 && m[0]!.rect!.height > 0; }, timeoutMs, `Timed out waiting for visible element: ${JSON.stringify(locator)}`);
   }
   async waitForEnabled(locator: Locator, timeoutMs = 10000): Promise<void> {
+    await this.waitForPageReady();
     const engine = this.locators;
     await this.pollUntilOnPage(async () => { const m = await engine.find(locator); return m.length === 1 && !('disabled' in (m[0]!.attributes ?? {})) && m[0]!.attributes?.['aria-disabled'] !== 'true'; }, timeoutMs, `Timed out waiting for enabled element: ${JSON.stringify(locator)}`);
   }
   async waitForText(locator: Locator, expected: string, timeoutMs = 10000): Promise<void> {
+    await this.waitForPageReady();
     const engine = this.locators;
     await this.pollUntilOnPage(async () => { const matches = await engine.find(locator); return matches.length === 1 && (matches[0]!.text ?? '').includes(expected); }, timeoutMs, `Timed out waiting for text ${JSON.stringify(expected)}`);
   }
   async waitForUrl(expected: string | RegExp, timeoutMs = 10000): Promise<void> {
+    await this.waitForPageReady();
     // Bind the wait to the session and execution context that were active when
     // it started. A tab switch must never redirect a pending wait to another page.
     const sessionId = this.sessionId;
@@ -826,7 +832,12 @@ export class NovaBrowser {
       const poll = async (): Promise<void> => {
         if (settled) return;
         try {
-          if (await check()) {
+          const matched = await check();
+          if (this.sessionId !== sessionId || this.targetId !== targetId) {
+            finish(new Error(`Browser page ${targetId} changed while waiting`));
+            return;
+          }
+          if (matched) {
             finish();
             return;
           }
@@ -882,7 +893,7 @@ export class NovaBrowser {
 
   /** Resolve a unique locator and click it, falling back when earlier strategies fail. */
   async clickWithFallback(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
-    const resolution = await this.locators.resolve(candidates);
+    const resolution = await this.resolveLocator(candidates);
     await this.click(resolution.locator);
     return resolution;
   }
@@ -902,7 +913,7 @@ export class NovaBrowser {
   }
 
   async setChecked(locator: Locator, checked: boolean): Promise<void> {
-    const matches = await this.locators.find(locator);
+    const matches = await this.find(locator);
     if (matches.length !== 1) throw new Error(`Expected one checkbox/radio, found ${matches.length}`);
     const current = await this.evaluate<{checked:boolean;type:string}>(`(() => { const e=${this.resolveElementExpression(locator)}; if(!(e instanceof HTMLInputElement)||!['checkbox','radio'].includes(e.type))throw new Error('Element is not a checkbox/radio'); return {checked:e.checked,type:e.type}; })()`);
     if (current.checked === checked) return;
@@ -916,11 +927,12 @@ export class NovaBrowser {
   }
 
   async startRecording(options: RecorderOptions = {}): Promise<void> {
+    await this.waitForPageReady();
     if (!this.recorder) this.recorder = new NovaRecorder(this.cdp, this.sessionId, options);
     if (this.recorder.isRecording()) throw new Error('AutoNava recording is already active');
     await this.recorder.start();
   }
-  async stopRecording(): Promise<RecordedStep[]> { return this.recorder ? this.recorder.stop() : []; }
+  async stopRecording(): Promise<RecordedStep[]> { await this.waitForPageReady(); return this.recorder ? this.recorder.stop() : []; }
   getRecordedSteps(): RecordedStep[] { return this.recorder?.getSteps() ?? []; }
   clearRecording(): void { this.recorder?.clear(); }
   async saveRecording(path: string): Promise<void> {
