@@ -301,7 +301,8 @@ async function createInputTransitionFixture() {
       if (method === 'Page.createIsolatedWorld') return { executionContextId: 22 };
       return {};
     },
-    on() { return () => {}; }
+    on() { return () => {}; },
+    async close() {}
   };
   Object.defineProperty(fixture, 'cdp', { value: fakeCdp });
   fixture.sessionId = 'transition-session-a';
