@@ -2,7 +2,7 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `f3c9a8d2a0e0b99d2d47d94f8e4c3b83c78e4a1b`.
+**Current baseline:** `develop` at `f3c7a702a2ccb4554980e7b0dd55c6e3cb2f0e26`.
 **Latest verified CI:** Run [#197](https://github.com/autonava/autonava/actions/runs/50955293496) passed on this commit.
 **Status:** All Stage 3 workstreams and technical gates are complete. Stage 3/Alpha acceptance remains subject to explicit maintainer approval and release promotion.
 
