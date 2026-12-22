@@ -5,7 +5,6 @@ import {
   AutoNavaBrowserClosedError,
   AutoNavaError,
   AutoNavaEvaluationError,
-  AutoNavaNavigationError,
   AutoNavaProtocolError,
   AutoNavaStrictLocatorError,
   AutoNavaTargetClosedError,
