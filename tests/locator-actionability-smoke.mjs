@@ -64,6 +64,15 @@ try {
     container.append(header, spacer, target, trailingSpace);
     document.body.append(container);
   })()`);
+  const stickyDiagnostics = await browser.evaluate(`(() => {
+    const header = document.querySelector('#sticky-header');
+    const target = document.querySelector('#sticky-covered');
+    const h = header.getBoundingClientRect();
+    const t = target.getBoundingClientRect();
+    const x = t.left + t.width / 2, y = t.top + t.height / 2;
+    return { header: { top: h.top, bottom: h.bottom }, target: { top: t.top, bottom: t.bottom, centerY: y }, hit: document.elementFromPoint(x, y)?.id, scrollTop: document.querySelector('#sticky-container').scrollTop };
+  })()`);
+  console.log('Sticky header hit-test diagnostics:', JSON.stringify(stickyDiagnostics));
   await assert.rejects(
     browser.click({ type: 'id', value: 'sticky-covered' }, { timeoutMs: 150 }),
     /Timed out.*obscured/i
