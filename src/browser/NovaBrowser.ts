@@ -8,7 +8,7 @@ import { LocatorSelfHealingEngine, type LocatorHealingOptions, type LocatorHeali
 import { NovaRecorder, type RecorderOptions, type RecordedStep } from '../recorder/Recorder.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
-import { AutoNavaBrowserClosedError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaStrictLocatorError, AutoNavaTargetClosedError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
+import { AutoNavaBrowserClosedError, AutoNavaEvaluationError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaStrictLocatorError, AutoNavaTargetClosedError, AutoNavaTimeoutError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 
 export interface NovaLaunchOptions extends ChromiumLaunchOptions {}
 
@@ -818,7 +818,7 @@ export class NovaBrowser {
     return this.runPageOperation(async () => {
     const expression = `(() => { const parsed=new DOMParser().parseFromString(${JSON.stringify(html)},'text/html'); document.title=parsed.title; document.head.innerHTML=parsed.head.innerHTML; document.body.innerHTML=parsed.body.innerHTML; })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, this.sessionId);
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'Unable to set page content');
+    if (result.exceptionDetails) throw new AutoNavaEvaluationError(result.exceptionDetails.text ?? 'Unable to set page content', { details: { operation: 'setContent', targetId: this.targetId, sessionId: this.sessionId } });
     });
   }
 
@@ -829,7 +829,7 @@ export class NovaBrowser {
     const contextId = this.contextId;
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId, returnByValue: true, awaitPromise: true }, sessionId);
     this.assertPageUnchanged(sessionId, targetId);
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Page evaluation failed');
+    if (result.exceptionDetails) throw new AutoNavaEvaluationError(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Page evaluation failed', { details: { operation: 'evaluate', targetId, sessionId } });
     return result.result?.value as T;
     });
   }
@@ -869,7 +869,7 @@ export class NovaBrowser {
       const result = await this.cdp.send<any>('Runtime.evaluate', {
         expression: 'location.href', contextId, returnByValue: true
       }, sessionId);
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'URL evaluation failed');
+      if (result.exceptionDetails) throw new AutoNavaEvaluationError(result.exceptionDetails.text ?? 'URL evaluation failed', { details: { operation: 'waitForUrl', targetId: this.targetId, sessionId } });
       const current = String(result.result?.value ?? '');
       return matcher ? matcher.test(current) : current.includes(expected as string);
     }, timeoutMs, `Timed out waiting for URL: ${String(expected)}`);
@@ -996,7 +996,11 @@ export class NovaBrowser {
       if(!(e instanceof HTMLSelectElement))throw new Error('Locator did not resolve to a select element'); const v=${JSON.stringify(value)}; if(!Array.from(e.options).some(o=>o.value===v))throw new Error('Select option value not found: '+v); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set; setter?.call(e,v); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); return e.value; })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId, returnByValue: true }, sessionId);
     this.assertPageUnchanged(sessionId, targetId);
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Select operation failed');
+    if (result.exceptionDetails) {
+      const message = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Select operation failed';
+      if (message.includes('Locator did not resolve to a select element')) throw new AutoNavaStrictLocatorError(message, { details: { operation: 'selectOption', locator, targetId, sessionId } });
+      throw new AutoNavaValidationError(message, { details: { operation: 'selectOption', locator, targetId, sessionId } });
+    }
     });
   }
 
