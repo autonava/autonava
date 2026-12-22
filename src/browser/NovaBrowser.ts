@@ -267,7 +267,7 @@ export class NovaBrowser {
 
   private async activatePageInternal(targetId: string): Promise<void> {
     if (this.recorder?.isRecording()) {
-      throw new Error('Stop the active recording before switching browser tabs');
+      throw new AutoNavaValidationError('Stop the active recording before switching browser tabs', { details: { operation: 'switchPage', targetId } });
     }
 
     // Keep the current page session published until the destination has been
@@ -445,7 +445,7 @@ export class NovaBrowser {
   async newPage(url = 'about:blank'): Promise<string> {
     return this.runPageTransition(async () => {
       if (this.recorder?.isRecording()) {
-        throw new Error('Stop the active recording before opening another browser tab');
+        throw new AutoNavaValidationError('Stop the active recording before opening another browser tab', { details: { operation: 'newPage' } });
       }
       const created = await this.cdp.send<{ targetId: string }>('Target.createTarget', { url });
       await this.activatePageInternal(created.targetId);
@@ -456,11 +456,11 @@ export class NovaBrowser {
   /** Switch the active AutoNava page session to an already-open tab. */
   async switchPage(targetId: string): Promise<void> {
     await this.runPageTransition(async () => {
-      if (!targetId.trim()) throw new Error('A non-empty page target ID is required');
+      if (!targetId.trim()) throw new AutoNavaValidationError('A non-empty page target ID is required', { details: { operation: 'switchPage' } });
       if (targetId === this.targetId) return;
       const pages = await this.listPages();
       if (!pages.some(page => page.targetId === targetId)) {
-        throw new Error(`No open page found for target ID: ${targetId}`);
+        throw new AutoNavaTargetClosedError(`No open page found for target ID: ${targetId}`, { details: { operation: 'switchPage', targetId } });
       }
       await this.activatePageInternal(targetId);
     });
@@ -475,14 +475,14 @@ export class NovaBrowser {
   }
 
   private async closePageInternal(targetId = this.targetId): Promise<void> {
-    if (!targetId) throw new Error('No active page to close');
+    if (!targetId) throw new AutoNavaTargetClosedError('No active page to close', { details: { operation: 'closePage' } });
     if (targetId === this.targetId && this.recorder?.isRecording()) {
-      throw new Error('Stop the active recording before closing its browser tab');
+      throw new AutoNavaValidationError('Stop the active recording before closing its browser tab', { details: { operation: 'closePage', targetId } });
     }
 
     const pages = await this.listPages();
     if (!pages.some(page => page.targetId === targetId)) {
-      throw new Error(`No open page found for target ID: ${targetId}`);
+      throw new AutoNavaTargetClosedError(`No open page found for target ID: ${targetId}`, { details: { operation: 'closePage', targetId } });
     }
 
     const wasActive = targetId === this.targetId;
@@ -495,7 +495,7 @@ export class NovaBrowser {
     const closed = await this.cdp.send<{ success: boolean }>('Target.closeTarget', { targetId });
     if (!closed.success) {
       if (replacement) await this.cdp.send('Target.closeTarget', { targetId: replacement.targetId }).catch(() => undefined);
-      throw new Error(`Chromium refused to close page: ${targetId}`);
+      throw new AutoNavaTargetClosedError(`Chromium refused to close page: ${targetId}`, { details: { operation: 'closePage', targetId } });
     }
     if (!wasActive) return;
 
@@ -1009,7 +1009,7 @@ export class NovaBrowser {
     if (matches.length !== 1) throw new AutoNavaStrictLocatorError(`Expected one checkbox/radio, found ${matches.length}`, { details: { operation: 'setChecked', locator } });
     const current = await this.evaluate<{checked:boolean;type:string}>(`(() => { const e=${this.resolveElementExpression(locator)}; if(!(e instanceof HTMLInputElement)||!['checkbox','radio'].includes(e.type))throw new Error('Element is not a checkbox/radio'); return {checked:e.checked,type:e.type}; })()`);
     if (current.checked === checked) return;
-    if (!checked && current.type === 'radio') throw new Error('A selected radio button cannot be unchecked independently');
+    if (!checked && current.type === 'radio') throw new AutoNavaValidationError('A selected radio button cannot be unchecked independently', { details: { operation: 'setChecked', locator } });
     await this.click(locator);
   }
 
@@ -1021,7 +1021,7 @@ export class NovaBrowser {
   async startRecording(options: RecorderOptions = {}): Promise<void> {
     await this.waitForPageReady();
     if (!this.recorder) this.recorder = new NovaRecorder(this.cdp, this.sessionId, options);
-    if (this.recorder.isRecording()) throw new Error('AutoNava recording is already active');
+    if (this.recorder.isRecording()) throw new AutoNavaValidationError('AutoNava recording is already active', { details: { operation: 'startRecording' } });
     await this.recorder.start();
   }
   async stopRecording(): Promise<RecordedStep[]> { await this.waitForPageReady(); return this.recorder ? this.recorder.stop() : []; }
