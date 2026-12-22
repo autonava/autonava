@@ -59,7 +59,9 @@ try {
     const target = document.createElement('button');
     target.id = 'sticky-covered';
     target.textContent = 'Under sticky header';
-    container.append(header, spacer, target);
+    const trailingSpace = document.createElement('div');
+    trailingSpace.style.height = '800px';
+    container.append(header, spacer, target, trailingSpace);
     document.body.append(container);
   })()`);
   await assert.rejects(
