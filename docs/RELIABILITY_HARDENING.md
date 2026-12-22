@@ -1,0 +1,75 @@
+# Stage 3 — Reliability & CI Exit Criteria
+
+**Purpose:** Track evidence required before AutoNava Alpha release approval.
+
+**Current baseline:** `develop` at `7474e6e221e8e4265a6fb6672967540ed6e8e33b`.
+**Latest verified CI:** Run [#133](https://github.com/autonava/autonava/actions/runs/50930701676) passed on this commit.
+**Status:** Stage 3 is not yet declared complete. This tracker distinguishes implemented coverage from final release gates.
+
+## Architecture guardrail
+
+AutoNava remains an independent TypeScript browser automation framework built on Chromium CDP and DOM APIs. Do not introduce Playwright, Cypress, Selenium, Puppeteer, or equivalent browser-automation frameworks as runtime or test dependencies.
+
+## Workstream evidence
+
+### 3.1 CDP transport lifecycle
+- [x] CDP client lifecycle regression suite is part of CI.
+- [ ] Audit and record explicit coverage for connection failure, command timeout, malformed messages, socket close with pending commands, synchronous send failure, listener exceptions, and idempotent close.
+- [ ] Confirm every pending command settles exactly once and no timers or pending entries leak.
+
+**Exit gate:** The listed failure paths are covered by deterministic tests and pass in CI.
+
+### 3.2 Chromium process and profile lifecycle
+- [x] Chromium launcher resolution and browser lifecycle regression suites are part of CI.
+- [ ] Audit explicit cleanup assertions for executable-not-found, startup timeout, early process exit, CDP connection failure, repeated launch/close, and forced shutdown.
+- [ ] Confirm temporary profiles and child processes are cleaned up on every failed startup path.
+
+**Exit gate:** Failure-path tests prove bounded shutdown and cleanup.
+
+### 3.3 Browser, tab, navigation, and execution-context stability
+- [x] Browser lifecycle, tab management, popup detection/lifecycle, navigation waits, and navigation event correlation suites are part of CI.
+- [ ] Audit navigation during in-flight locator/input operations and execution-context invalidation/refresh after navigation, reload, and target changes.
+- [ ] Confirm popup adoption/closure and partial initialization do not leak listeners, timers, or stale sessions.
+
+**Exit gate:** Lifecycle tests pass repeatedly without stale-session use, leaked listeners, or unhandled promise rejections.
+
+### 3.4 Locator and interaction reliability
+- [x] Locator Engine 2.0 regression tests are in CI.
+- [x] Actionability regression tests cover hidden, disabled, read-only, detached, obscured, editable, and supported open Shadow DOM cases.
+- [x] Locator Review Agent tests run in CI.
+- [x] Locator Self-Healing Engine tests run in CI.
+- [ ] Audit stale-node replacement, ambiguous matches, accessible-name support boundaries, and closed Shadow DOM limitations against the documented public contract.
+
+**Exit gate:** Every supported locator/action contract has positive, negative, and ambiguity coverage, with unsupported behavior documented.
+
+### 3.5 CI and release integrity
+- [x] CI builds TypeScript and runs the Chromium regression suites.
+- [x] CI validates a clean consumer installation from the packed npm tarball.
+- [x] CI verifies package contents and public API import.
+- [ ] Review action pinning and failure-artifact redaction against the current workflow.
+- [ ] Verify release publishing is isolated from ordinary CI and cannot run for unreviewed pull requests.
+
+**Exit gate:** Full CI and clean-consumer package validation pass; release workflow safeguards are reviewed.
+
+## Stage 3 Definition of Done
+
+Stage 3 may be approved only when all of the following are evidenced:
+
+1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
+2. Full CI passes on the current `develop` head.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **1 of 3** — run #133 passed after PR #24 merged.
+4. No known blocker or critical/high-severity reliability defect remains open.
+5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
+6. Maintainer explicitly approves the Stage 3 exit.
+
+## Next execution order
+
+1. Audit the existing CDP, launcher, browser lifecycle, and locator tests against the unchecked assertions above; add only missing regression coverage.
+2. Review the CI workflow for immutable action pinning, safe failure artifacts, and publishing isolation.
+3. Run the full suite on `develop` until three consecutive clean CI runs are recorded.
+4. Resolve remaining release blockers, document known limitations, and request Stage 3 exit approval.
+5. Only after approval, freeze Alpha scope and prepare the prerelease.
+
+## Post-Alpha backlog
+
+Persistent Locator Healing History (Level 2), which learns from successful locator recoveries across test executions, remains post-Alpha work and is not a Stage 3 or Alpha blocker.
