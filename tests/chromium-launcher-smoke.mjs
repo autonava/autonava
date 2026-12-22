@@ -167,6 +167,17 @@ exec sleep 30
     assert.equal(earlyExitLauncher.browserWebSocketUrl, undefined);
     assert.equal(earlyExitLauncher.process, undefined);
 
+    // Signal-based early exits must be reported immediately as well.
+    const signalExitBrowser = join(fixtureDir, 'fake-chromium-signal-exit');
+    await writeFile(signalExitBrowser, '#!/bin/sh\nkill -TERM $\n', 'utf8');
+    await chmod(signalExitBrowser, 0o755);
+    const signalExitLauncher = new ChromiumLauncher();
+    await assert.rejects(
+      () => signalExitLauncher.launch({ executablePath: signalExitBrowser, startupTimeoutMs: 2000 }),
+      /Chromium exited with signal SIGTERM/
+    );
+    assert.equal(signalExitLauncher.userDataDir, undefined);
+    assert.equal(signalExitLauncher.process, undefined);
     // A process that ignores SIGTERM must be escalated to SIGKILL, and its
     // temporary profile must still be removed.
     const stubbornBrowser = join(fixtureDir, 'fake-chromium-ignore-term');
