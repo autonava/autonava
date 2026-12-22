@@ -163,6 +163,7 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new Error('AutoNava browser is closed');
+    if (!this.sessionId || !this.targetId || !this.contextId) throw new Error('No active browser page is ready');
     await this.ensureExecutionContext();
   }
 
@@ -171,6 +172,7 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new Error('AutoNava browser is closed');
+    if (!this.sessionId || !this.targetId || !this.contextId) throw new Error('No active browser page is ready');
     this.activePageOperations += 1;
     try {
       await this.ensureExecutionContext();
@@ -188,6 +190,7 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new Error('AutoNava browser is closed');
+    if (!this.sessionId || !this.targetId || !this.contextId) throw new Error('No active browser page is ready');
     this.activeInputActions += 1;
     try {
       await this.ensureExecutionContext();
@@ -236,21 +239,25 @@ export class NovaBrowser {
     }
   }
 
-  private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
-    if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
-    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, expectedSessionId);
+  private async createExecutionContext(sessionId: string): Promise<{ frameId: string; loaderId?: string; contextId: number }> {
+    const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, sessionId);
     const frame = frameTree.frameTree.frame as { id: string; loaderId?: string };
     const world = await this.cdp.send<{ executionContextId: number }>('Page.createIsolatedWorld', {
       frameId: frame.id, worldName: 'AUTONAVA_Automation', grantUniveralAccess: false
-    }, expectedSessionId);
-    // A tab switch can happen between either CDP request. Never publish an
-    // execution context captured from an old session into the active browser.
+    }, sessionId);
+    return { frameId: frame.id, loaderId: frame.loaderId, contextId: world.executionContextId };
+  }
+
+  private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
+    if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
+    const context = await this.createExecutionContext(expectedSessionId);
+    // Never publish a context captured from a session that is no longer active.
     if (this.sessionId !== expectedSessionId) {
       throw new Error('The active browser page changed while its execution context was being initialized');
     }
-    this.mainFrameId = frame.id;
-    this.mainFrameLoaderId = frame.loaderId;
-    this.contextId = world.executionContextId;
+    this.mainFrameId = context.frameId;
+    this.mainFrameLoaderId = context.loaderId;
+    this.contextId = context.contextId;
   }
 
   private async activatePage(targetId: string): Promise<void> {
@@ -262,28 +269,44 @@ export class NovaBrowser {
       throw new Error('Stop the active recording before switching browser tabs');
     }
 
-    this.clearPageContextListeners();
-    if (this.sessionId) {
-      await this.cdp.send('Target.detachFromTarget', { sessionId: this.sessionId }).catch(() => undefined);
-    }
-
+    // Keep the current page session published until the destination has been
+    // fully attached, enabled and given an isolated execution context. This
+    // prevents a failed activation from exposing a half-initialized page.
+    const previousSessionId = this.sessionId;
     const attached = await this.cdp.send<{ sessionId: string }>(
       'Target.attachToTarget',
       { targetId, flatten: true }
     );
-    this.sessionId = attached.sessionId;
-    this.targetId = targetId;
-    this.recorder = undefined;
+    const nextSessionId = attached.sessionId;
 
-    // Best-effort foreground activation keeps input reliable for background
-    // tabs, particularly in Chromium's newer headless mode.
-    await this.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined);
+    try {
+      await this.cdp.send('Page.enable', {}, nextSessionId);
+      await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, nextSessionId);
+      await this.cdp.send('Runtime.enable', {}, nextSessionId);
+      const context = await this.createExecutionContext(nextSessionId);
 
-    await this.cdp.send('Page.enable', {}, this.sessionId);
-    await this.cdp.send('Page.setLifecycleEventsEnabled', { enabled: true }, this.sessionId);
-    await this.cdp.send('Runtime.enable', {}, this.sessionId);
-    await this.refreshExecutionContext();
-    this.initializeEngines();
+      // Best-effort foreground activation keeps input reliable for background
+      // tabs, particularly in Chromium's newer headless mode.
+      await this.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined);
+
+      this.sessionId = nextSessionId;
+      this.targetId = targetId;
+      this.mainFrameId = context.frameId;
+      this.mainFrameLoaderId = context.loaderId;
+      this.contextId = context.contextId;
+      this.recorder = undefined;
+      this.initializeEngines();
+
+      if (previousSessionId && previousSessionId !== nextSessionId) {
+        await this.cdp.send('Target.detachFromTarget', { sessionId: previousSessionId }).catch(() => undefined);
+      }
+    } catch (error) {
+      await this.cdp.send('Target.detachFromTarget', { sessionId: nextSessionId }).catch(() => undefined);
+      // If the previous target was already closed (closePage), there is no
+      // valid session to preserve. Do not leave its listeners attached.
+      if (!previousSessionId) this.clearPageContextListeners();
+      throw error;
+    }
   }
 
   /**
