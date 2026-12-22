@@ -28,7 +28,22 @@ export class CdpClient {
     await new Promise<void>((resolve, reject) => {
       let settled = false;
       const cleanup = () => { clearTimeout(timer); socket.removeEventListener('open', onOpen); socket.removeEventListener('error', onError); socket.removeEventListener('close', onClose); };
-      const finish = (error?: Error) => { if (settled) return; settled = true; cleanup(); if (error) reject(error); else resolve(); };
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) {
+          if (this.socket === socket) this.socket = undefined;
+          try {
+            if (socket.readyState < WebSocket.CLOSING) socket.close();
+          } catch {
+            // Best-effort cleanup after a failed connection attempt.
+          }
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
       const onOpen = () => finish();
       const onError = () => finish(new Error('Unable to connect to CDP WebSocket'));
       const onClose = () => finish(new Error('CDP WebSocket closed before connection was established'));
