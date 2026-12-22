@@ -44,6 +44,26 @@ try {
   // An overlay that clears shortly after the click is armed must be retried only before dispatch.
   await browser.evaluate("(() => { const overlay=document.createElement('div'); overlay.id='temporary-overlay'; Object.assign(overlay.style,{position:'fixed',inset:'0',zIndex:'9999',background:'rgba(0,0,0,.01)'}); document.body.append(overlay); setTimeout(() => overlay.remove(), 120); })()");
   await browser.click({ type: 'id', value: 'visible' }, { timeoutMs: 1500 });
+
+  // A sticky header occupying the click point must be treated as an interceptor.
+  await browser.evaluate(`(() => {
+    const header = document.createElement('header');
+    header.id = 'sticky-header';
+    Object.assign(header.style, { position: 'sticky', top: '40vh', height: '120px', zIndex: '9999', background: 'rgba(0,0,0,.01)' });
+    const spacer = document.createElement('div');
+    spacer.id = 'sticky-spacer';
+    spacer.style.height = '1400px';
+    const target = document.createElement('button');
+    target.id = 'sticky-covered';
+    target.textContent = 'Under sticky header';
+    document.body.append(header, spacer, target);
+  })()`);
+  await assert.rejects(
+    browser.click({ type: 'id', value: 'sticky-covered' }, { timeoutMs: 150 }),
+    /Timed out.*obscured/i
+  );
+  await browser.evaluate("document.querySelector('#sticky-header')?.remove(); document.querySelector('#sticky-covered')?.remove(); document.querySelector('#sticky-spacer')?.remove()");
+
   // Native typing inserts at the current caret; place it at the end for this append assertion.
   await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
   await browser.type({ type: 'id', value: 'editable' }, ' after');
