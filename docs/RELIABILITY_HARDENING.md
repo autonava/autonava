@@ -2,9 +2,9 @@
 
 **Purpose:** Track evidence required before AutoNava Alpha release approval.
 
-**Current baseline:** `develop` at `1e7696c8f169ba7627a8422fd179a013d8ba9ca5`.
-**Latest verified CI:** Run [#186](https://github.com/autonava/autonava/actions/runs/50951622257) passed on this commit.
-**Status:** Stage 3 is not yet declared complete. This tracker distinguishes implemented coverage from final release gates.
+**Current baseline:** `develop` at `44c566afe97c0bfa4691e81b36b96259b2a55f0c`.
+**Latest verified CI:** Run [#191](https://github.com/autonava/autonava/actions/runs/50952957413) passed on this commit.
+**Status:** All Stage 3 workstreams and technical gates are complete. Stage 3/Alpha acceptance remains subject to explicit maintainer approval and release promotion.
 
 ## Architecture guardrail
 
@@ -30,7 +30,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 ### 3.3 Browser, tab, navigation, and execution-context stability
 - [x] Browser lifecycle, tab management, popup detection/lifecycle, navigation waits, and navigation event correlation suites are part of CI.
 - [x] Audit navigation during in-flight locator/input operations and execution-context invalidation/refresh after navigation, reload, and target changes (PRs #28–#30).
-- [x] Detect external active-target detach, fail in-flight/subsequent page and input operations with a typed target-closed error, and allow recovery by switching to another live target (follow-up PR #35; CI validation pending).
+- [x] Detect external active-target detach, fail in-flight/subsequent page and input operations with a typed target-closed error, and allow recovery by switching to another live target (follow-up PR #35; PR CI #190 and post-merge CI #191 passed).
 - [x] Confirm popup adoption/closure and partial initialization do not leak listeners, timers, or stale sessions; failed target activation preserves the prior usable page (PRs #30–#31).
 
 **Exit gate:** Lifecycle tests pass repeatedly without stale-session use, leaked listeners, or unhandled promise rejections.
@@ -52,7 +52,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 - [x] CI builds TypeScript and runs the Chromium regression suites.
 - [x] CI validates a clean consumer installation from the packed npm tarball.
 - [x] CI verifies package contents and public API import.
-- [x] Pin every GitHub Action to an immutable commit SHA and restrict failure artifacts to the local synthetic replay report (PR #34; CI validation pending).
+- [x] Pin every GitHub Action to an immutable commit SHA and restrict failure artifacts to the local synthetic replay report (PR #34; PR CI #188 and post-merge CI #189 passed).
 - [x] Verify release publishing is tag-only, requires a commit on `main` and an independently approved merged PR, and uses npm OIDC trusted publishing (PR #34; CI validation pending).
 
 **Exit gate:** Full CI and clean-consumer package validation pass; release workflow safeguards are reviewed.
@@ -63,19 +63,18 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 1. Every workstream exit gate is met, or a specific deferral has an explicitly accepted risk.
 2. Full CI passes on the current `develop` head.
-3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **6 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), [#184](https://github.com/autonava/autonava/actions/runs/50950476336), and [#186](https://github.com/autonava/autonava/actions/runs/50951622257) passed on their respective develop commits.
+3. Three consecutive clean CI runs pass on `develop` (not retries of a failed run). Current evidence: **8 consecutive clean develop runs** — [#164](https://github.com/autonava/autonava/actions/runs/50942928950), [#167](https://github.com/autonava/autonava/actions/runs/50947658399), [#172](https://github.com/autonava/autonava/actions/runs/50948399963), [#175](https://github.com/autonava/autonava/actions/runs/50949062656), [#184](https://github.com/autonava/autonava/actions/runs/50950476336), [#186](https://github.com/autonava/autonava/actions/runs/50951622257), [#189](https://github.com/autonava/autonava/actions/runs/50952314120), and [#191](https://github.com/autonava/autonava/actions/runs/50952957413) passed on their respective develop commits.
 4. No known blocker or critical/high-severity reliability defect remains open.
 5. Release notes, known limitations, and Alpha acceptance criteria are reviewed.
 6. Maintainer explicitly approves the Stage 3 exit.
 
 ## Next execution order
 
-1. Complete external target-detach follow-up PR #35 with a green full Chromium run.
-2. Confirm the Stage 3.5 post-merge CI and update release-integrity evidence.
-3. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
-4. Review open issues, known limitations, package contents, release notes and Alpha acceptance criteria.
-4. Resolve remaining release blockers, document known limitations, and request Stage 3 exit approval.
-5. Only after approval, freeze Alpha scope and prepare the prerelease.
+1. Review the final open-issue list, known limitations, package contents and Alpha release notes.
+2. Verify the npm registry's published `0.5.0-alpha.1` version and dist-tags; `develop` now prepares `0.5.0-alpha.2`.
+3. Obtain explicit maintainer approval for Stage 3 exit and the Alpha release candidate.
+4. Promote the reviewed release commit to `main`; the tag workflow independently requires a merged PR with final-head approval.
+5. Push `v0.5.0-alpha.2` only after the main-branch release PR is approved and merged.
 
 ## Post-Alpha backlog
 
