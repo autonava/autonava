@@ -138,6 +138,12 @@ export class NovaBrowser {
     }
   }
 
+  private assertPageUnchanged(sessionId: string, targetId: string): void {
+    if (this.sessionId !== sessionId || this.targetId !== targetId) {
+      throw new Error('The active browser page changed while the operation was in progress');
+    }
+  }
+
   private async refreshExecutionContext(expectedSessionId = this.sessionId): Promise<void> {
     if (!expectedSessionId) throw new Error('No active page is available to initialize its execution context');
     const frameTree = await this.cdp.send<any>('Page.getFrameTree', {}, expectedSessionId);
@@ -698,7 +704,11 @@ export class NovaBrowser {
   }
 
   async evaluate<T = unknown>(expression: string): Promise<T> {
-    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId: this.contextId, returnByValue: true, awaitPromise: true }, this.sessionId);
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const contextId = this.contextId;
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId, returnByValue: true, awaitPromise: true }, sessionId);
+    this.assertPageUnchanged(sessionId, targetId);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Page evaluation failed');
     return result.result?.value as T;
   }
@@ -816,7 +826,13 @@ export class NovaBrowser {
   async scroll(deltaX = 0, deltaY = 500): Promise<void> {
     await this.runInputAction(() => this.input.scroll(deltaX, deltaY));
   }
-  async find(locator: Locator) { return this.locators.find(locator); }
+  async find(locator: Locator) {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const matches = await this.locators.find(locator);
+    this.assertPageUnchanged(sessionId, targetId);
+    return matches;
+  }
 
   /** Resolve the first unique locator from a prioritized fallback list. */
   async resolveLocator(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
@@ -831,10 +847,14 @@ export class NovaBrowser {
   }
 
   async selectOption(locator: Locator, value: string): Promise<void> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const contextId = this.contextId;
     const expression = `(() => { const l=${JSON.stringify(locator)}; let e;
       if(l.type==='css')e=document.querySelector(l.value); else if(l.type==='id')e=document.getElementById(l.value); else if(l.type==='xpath')e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; else if(l.type==='name')e=document.getElementsByName(l.value)[0]; else if(l.type==='testid')e=Array.from(document.querySelectorAll('[data-testid]')).find(x=>x.getAttribute('data-testid')===l.value);
       if(!(e instanceof HTMLSelectElement))throw new Error('Locator did not resolve to a select element'); const v=${JSON.stringify(value)}; if(!Array.from(e.options).some(o=>o.value===v))throw new Error('Select option value not found: '+v); const setter=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')?.set; setter?.call(e,v); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})); return e.value; })()`;
-    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId: this.contextId, returnByValue: true }, this.sessionId);
+    const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId, returnByValue: true }, sessionId);
+    this.assertPageUnchanged(sessionId, targetId);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Select operation failed');
   }
 
@@ -884,12 +904,18 @@ export class NovaBrowser {
     return new LocatorSelfHealingEngine().resolve(snapshot, this.locators, options);
   }
   async getText(locator: Locator): Promise<string> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const matches = await this.locators.find(locator);
+    this.assertPageUnchanged(sessionId, targetId);
     if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}: ${JSON.stringify(locator)}`);
     return matches[0]!.text ?? '';
   }
   async getAttribute(locator: Locator, attribute: string): Promise<string | null> {
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
     const matches = await this.locators.find(locator);
+    this.assertPageUnchanged(sessionId, targetId);
     if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}`);
     if (attribute.toLowerCase() === 'value' && matches[0]!.sensitive) return null;
     return matches[0]!.attributes?.[attribute] ?? null;
@@ -899,7 +925,10 @@ export class NovaBrowser {
     return this.evaluate<string[][]>(expression);
   }
   async screenshot(path: string): Promise<void> {
-    const result = await this.cdp.send<any>('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, this.sessionId);
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    const result = await this.cdp.send<any>('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, sessionId);
+    this.assertPageUnchanged(sessionId, targetId);
     const { writeFile } = await import('node:fs/promises');
     await writeFile(path, Buffer.from(result.data, 'base64'));
   }
