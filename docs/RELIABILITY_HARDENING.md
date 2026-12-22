@@ -30,6 +30,7 @@ AutoNava remains an independent TypeScript browser automation framework built on
 ### 3.3 Browser, tab, navigation, and execution-context stability
 - [x] Browser lifecycle, tab management, popup detection/lifecycle, navigation waits, and navigation event correlation suites are part of CI.
 - [x] Audit navigation during in-flight locator/input operations and execution-context invalidation/refresh after navigation, reload, and target changes (PRs #28–#30).
+- [x] Detect external active-target detach, fail in-flight/subsequent page and input operations with a typed target-closed error, and allow recovery by switching to another live target (follow-up PR #35; CI validation pending).
 - [x] Confirm popup adoption/closure and partial initialization do not leak listeners, timers, or stale sessions; failed target activation preserves the prior usable page (PRs #30–#31).
 
 **Exit gate:** Lifecycle tests pass repeatedly without stale-session use, leaked listeners, or unhandled promise rejections.
@@ -69,9 +70,10 @@ Stage 3 may be approved only when all of the following are evidenced:
 
 ## Next execution order
 
-1. Complete CI and release-integrity PR #34 with a green full Chromium run.
-2. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
-3. Review open issues, known limitations, package contents, release notes and Alpha acceptance criteria.
+1. Complete external target-detach follow-up PR #35 with a green full Chromium run.
+2. Confirm the Stage 3.5 post-merge CI and update release-integrity evidence.
+3. Re-run the full suite on `develop` after the remaining merges and preserve consecutive clean-run evidence.
+4. Review open issues, known limitations, package contents, release notes and Alpha acceptance criteria.
 4. Resolve remaining release blockers, document known limitations, and request Stage 3 exit approval.
 5. Only after approval, freeze Alpha scope and prepare the prerelease.
 
