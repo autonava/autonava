@@ -19,6 +19,8 @@ export interface AutoNavaErrorDetails {
   sessionId?: string;
   cdpMethod?: string;
   lastActionabilityState?: string;
+  actionabilityReason?: string;
+  recoveryAttempts?: number;
 }
 
 export interface AutoNavaErrorOptions {
