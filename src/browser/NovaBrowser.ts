@@ -129,6 +129,7 @@ export class NovaBrowser {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new Error('AutoNava browser is closed');
+    await this.ensureExecutionContext();
   }
 
   private async runPageOperation<T>(operation: () => Promise<T>): Promise<T> {
