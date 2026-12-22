@@ -4,6 +4,8 @@ All notable AutoNava changes are documented here.
 
 ## [Unreleased]
 
+## [0.5.0-alpha.2] - 2026-12-22
+
 ### Added
 - Stable typed AutoNava errors with machine-readable codes and diagnostic metadata.
 - Bounded actionability readiness waits and per-action timeout options for click, type and clear.
@@ -44,4 +46,4 @@ All notable AutoNava changes are documented here.
 - This is an experimental alpha, not a stable release.
 - Chromium is the only supported browser in this release.
 - Firefox, Safari, recursive iframe automation, closed Shadow DOM and production-grade accessibility-name computation are not implemented.
-- The npm package has not yet been published.
+- The initial public npm package is `0.5.0-alpha.1`; this release contains the subsequent reliability hardening.
