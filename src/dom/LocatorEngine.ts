@@ -1,3 +1,4 @@
+import { AutoNavaEvaluationError, AutoNavaStrictLocatorError, AutoNavaValidationError } from '../errors/AutoNavaError.js';
 import type { CdpClient } from '../cdp/CdpClient.js';
 
 export type Locator =
@@ -136,7 +137,7 @@ export class LocatorEngine {
       expression: summaryExpression, contextId: this.executionContextId,
       returnByValue: true, awaitPromise: true
     }, this.sessionId);
-    if (summary.exceptionDetails) throw new Error(summary.exceptionDetails.text ?? 'Element summary failed');
+    if (summary.exceptionDetails) throw new AutoNavaEvaluationError(summary.exceptionDetails.text ?? 'Element summary failed', { details: { operation: 'locator.find', locator } });
     return summary.result.value ?? [];
   }
 
@@ -146,7 +147,7 @@ export class LocatorEngine {
    */
   async resolve(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
     if (!Array.isArray(candidates) || candidates.length === 0) {
-      throw new Error('At least one locator candidate is required');
+      throw new AutoNavaValidationError('At least one locator candidate is required', { details: { operation: 'locator.resolve' } });
     }
     const ordered = candidates.map((candidate, index) => ({
       ...candidate,
@@ -173,7 +174,7 @@ export class LocatorEngine {
     const details = attempts.map((attempt, index) =>
       `${index + 1}. ${attempt.label ?? JSON.stringify(attempt.locator)} => ${attempt.status} (${attempt.count})`
     ).join('; ');
-    throw new Error(`Unable to resolve a unique element. Locator diagnostics: ${details}`);
+    throw new AutoNavaStrictLocatorError(`Unable to resolve a unique element. Locator diagnostics: ${details}`, { details: { operation: 'locator.resolve', locator: attempts.map(attempt => attempt.locator) } });
   }
 
   async count(locator: Locator): Promise<number> { return (await this.find(locator)).length; }
