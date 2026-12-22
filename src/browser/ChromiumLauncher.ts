@@ -132,9 +132,12 @@ export class ChromiumLauncher {
         await this.close();
         throw new Error(`Could not start Chromium (${executable}): ${spawnError.message}${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`);
       }
-      if (child.exitCode !== null) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        const exitDetail = child.signalCode
+          ? `signal ${child.signalCode}`
+          : `code ${child.exitCode}`;
         await this.close();
-        throw new Error(`Chromium exited with code ${child.exitCode}. Executable: ${executable}.${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`);
+        throw new Error(`Chromium exited with ${exitDetail}. Executable: ${executable}.${stderr ? `\\nChromium stderr:\\n${stderr}` : ''}`);
       }
 
       if (this.browserWebSocketUrl) return;
