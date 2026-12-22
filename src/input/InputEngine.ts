@@ -83,8 +83,7 @@ export class InputEngine {
     return /Element not found|Deep locator expected one match, found 0|detached from the document|not visible|Element is disabled|obscured by another element|cannot receive pointer events|read-only|geometry is not stable/i.test(error.message);
   }
 
-  private async scrollIntoView(locator: Locator, timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
+  private async scrollIntoView(locator: Locator, deadline: number, timeoutMs: number): Promise<void> {
     let lastError: Error = new Error('Element not found');
     const expression = `(${deepResolveExpression(locator)}).scrollIntoView({block:'center',inline:'center'})`;
     while (Date.now() <= deadline) {
@@ -111,9 +110,9 @@ export class InputEngine {
   private async waitForActionable(
     locator: Locator,
     action: 'click' | 'type' | 'clear',
+    deadline: number,
     timeoutMs: number
   ): Promise<ActionabilityResult> {
-    const deadline = Date.now() + timeoutMs;
     let lastError: Error = new Error('Element geometry is not stable');
     let previous: ActionabilityResult | undefined;
     while (Date.now() <= deadline) {
@@ -185,8 +184,9 @@ export class InputEngine {
 
   async click(locator: Locator, options: ActionOptions = {}): Promise<void> {
     const timeoutMs = this.actionTimeout(options);
-    await this.scrollIntoView(locator, timeoutMs);
-    const current = await this.waitForActionable(locator, 'click', timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    await this.scrollIntoView(locator, deadline, timeoutMs);
+    const current = await this.waitForActionable(locator, 'click', deadline, timeoutMs);
     const cx = current.x + current.width / 2;
     const cy = current.y + current.height / 2;
     // Do not retry after dispatch begins: the outcome of a partially-sent
@@ -198,16 +198,18 @@ export class InputEngine {
 
   async type(locator: Locator, value: string, options: ActionOptions = {}): Promise<void> {
     const timeoutMs = this.actionTimeout(options);
-    await this.scrollIntoView(locator, timeoutMs);
-    await this.waitForActionable(locator, 'type', timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    await this.scrollIntoView(locator, deadline, timeoutMs);
+    await this.waitForActionable(locator, 'type', deadline, timeoutMs);
     await this.focus(locator);
     await this.cdp.send('Input.insertText', { text: value }, this.sessionId);
   }
 
   async clear(locator: Locator, options: ActionOptions = {}): Promise<void> {
     const timeoutMs = this.actionTimeout(options);
-    await this.scrollIntoView(locator, timeoutMs);
-    await this.waitForActionable(locator, 'clear', timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    await this.scrollIntoView(locator, deadline, timeoutMs);
+    await this.waitForActionable(locator, 'clear', deadline, timeoutMs);
     const expression = `(() => {
       const e = ${deepResolveExpression(locator)};
       e.focus();
