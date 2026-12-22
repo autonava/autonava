@@ -57,6 +57,8 @@ export class NovaBrowser {
   private popupWaiterActive = false;
   private activeInputActions = 0;
   private inputIdleWaiters: Array<() => void> = [];
+  private activePageOperations = 0;
+  private pageOperationsIdleWaiters: Array<() => void> = [];
   private pageTransitionActive = false;
   private pageTransitionWaiters: Array<() => void> = [];
   private closed = false;
@@ -96,13 +98,28 @@ export class NovaBrowser {
    * waitForPopup adopts a newly-created page. Switching CDP sessions while
    * Input.dispatchMouseEvent is still in flight can interrupt the click.
    */
-  private async runInputAction<T>(action: () => Promise<T>): Promise<T> {
-    // Do not start a new input sequence while a page/session transition is
-    // detaching or replacing the active CDP target.
+  private async waitForPageReady(): Promise<void> {
     while (this.pageTransitionActive) {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
     if (this.closed) throw new Error('AutoNava browser is closed');
+  }
+
+  private async runPageOperation<T>(operation: () => Promise<T>): Promise<T> {
+    await this.waitForPageReady();
+    this.activePageOperations += 1;
+    try {
+      return await operation();
+    } finally {
+      this.activePageOperations -= 1;
+      if (this.activePageOperations === 0) {
+        for (const resolve of this.pageOperationsIdleWaiters.splice(0)) resolve();
+      }
+    }
+  }
+
+  private async runInputAction<T>(action: () => Promise<T>): Promise<T> {
+    await this.waitForPageReady();
     this.activeInputActions += 1;
     try {
       return await action();
@@ -119,18 +136,24 @@ export class NovaBrowser {
     await new Promise<void>(resolve => this.inputIdleWaiters.push(resolve));
   }
 
+  private async waitForPageOperationsIdle(): Promise<void> {
+    if (this.activePageOperations === 0) return;
+    await new Promise<void>(resolve => this.pageOperationsIdleWaiters.push(resolve));
+  }
+
   /**
    * Serialize page transitions against input actions. The transition lock is
    * acquired before waiting for existing input to drain, preventing new input
    * from racing in between the idle check and CDP session detachment.
    */
-  private async runPageTransition<T>(transition: () => Promise<T>): Promise<T> {
+  private async runPageTransition<T>(transition: () => Promise<T>, allowClosed = false): Promise<T> {
     while (this.pageTransitionActive) {
       await new Promise<void>(resolve => this.pageTransitionWaiters.push(resolve));
     }
+    if (this.closed && !allowClosed) throw new Error('AutoNava browser is closed');
     this.pageTransitionActive = true;
     try {
-      await this.waitForInputIdle();
+      await Promise.all([this.waitForInputIdle(), this.waitForPageOperationsIdle()]);
       return await transition();
     } finally {
       this.pageTransitionActive = false;
@@ -307,9 +330,6 @@ export class NovaBrowser {
     }
 
     if (switchTo) {
-      // The popup event may arrive during mouseReleased. Let the initiating
-      // input sequence finish against the opener before detaching its session.
-      await this.waitForInputIdle();
       await this.switchPage(info.targetId);
     }
     return info;
@@ -355,8 +375,8 @@ export class NovaBrowser {
    * Close a tab. If it was active, AutoNava selects another open tab or creates
    * a replacement blank tab so the browser instance remains usable.
    */
-  async closePage(targetId = this.targetId): Promise<void> {
-    await this.runPageTransition(() => this.closePageInternal(targetId));
+  async closePage(targetId?: string): Promise<void> {
+    await this.runPageTransition(() => this.closePageInternal(targetId ?? this.targetId));
   }
 
   private async closePageInternal(targetId = this.targetId): Promise<void> {
@@ -398,6 +418,7 @@ export class NovaBrowser {
   }
 
   async open(url: string): Promise<void> {
+    await this.waitForPageReady();
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const frameId = this.mainFrameId;
@@ -506,6 +527,7 @@ export class NovaBrowser {
    *   await navigation;
    */
   async waitForNavigation(options: NavigationWaitOptions = {}): Promise<void> {
+    await this.waitForPageReady();
     const waitUntil = options.waitUntil ?? 'load';
     const timeoutMs = options.timeoutMs ?? 10000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -698,12 +720,15 @@ export class NovaBrowser {
   }
 
   async setContent(html: string): Promise<void> {
+    return this.runPageOperation(async () => {
     const expression = `(() => { const parsed=new DOMParser().parseFromString(${JSON.stringify(html)},'text/html'); document.title=parsed.title; document.head.innerHTML=parsed.head.innerHTML; document.body.innerHTML=parsed.body.innerHTML; })()`;
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, this.sessionId);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.text ?? 'Unable to set page content');
+    });
   }
 
   async evaluate<T = unknown>(expression: string): Promise<T> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const contextId = this.contextId;
@@ -711,6 +736,7 @@ export class NovaBrowser {
     this.assertPageUnchanged(sessionId, targetId);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Page evaluation failed');
     return result.result?.value as T;
+    });
   }
 
   async wait(ms: number): Promise<void> { await delay(ms); }
@@ -753,6 +779,7 @@ export class NovaBrowser {
    * soon as Chromium detaches that session or navigates its main document.
    */
   private async pollUntilOnPage(check: () => Promise<boolean>, timeoutMs: number, message: string): Promise<void> {
+    await this.waitForPageReady();
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const frameId = this.mainFrameId;
@@ -827,20 +854,24 @@ export class NovaBrowser {
     await this.runInputAction(() => this.input.scroll(deltaX, deltaY));
   }
   async find(locator: Locator) {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const matches = await this.locators.find(locator);
     this.assertPageUnchanged(sessionId, targetId);
     return matches;
+    });
   }
 
   /** Resolve the first unique locator from a prioritized fallback list. */
   async resolveLocator(candidates: LocatorFallbackCandidate[]): Promise<LocatorResolution> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const result = await this.locators.resolve(candidates);
     this.assertPageUnchanged(sessionId, targetId);
     return result;
+    });
   }
 
   /** Resolve a unique locator and click it, falling back when earlier strategies fail. */
@@ -851,6 +882,7 @@ export class NovaBrowser {
   }
 
   async selectOption(locator: Locator, value: string): Promise<void> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const contextId = this.contextId;
@@ -860,6 +892,7 @@ export class NovaBrowser {
     const result = await this.cdp.send<any>('Runtime.evaluate', { expression, contextId, returnByValue: true }, sessionId);
     this.assertPageUnchanged(sessionId, targetId);
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'Select operation failed');
+    });
   }
 
   async setChecked(locator: Locator, checked: boolean): Promise<void> {
@@ -890,54 +923,67 @@ export class NovaBrowser {
   }
 
   async captureDOM(options: CaptureOptions = {}): Promise<ElementCapture[]> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const result = await this.domCapture.captureAll(options);
     this.assertPageUnchanged(sessionId, targetId);
     return result;
+    });
   }
   /** Inspect the current page and recommend unique, comparatively stable locators. */
   async reviewLocators(options: CaptureOptions = {}): Promise<LocatorReviewReport> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const captures = await this.domCapture.captureAll(options);
     this.assertPageUnchanged(sessionId, targetId);
     return new LocatorReviewEngine().review(captures);
+    });
   }
   async inspectElement(locator: Locator): Promise<ElementCapture> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const result = await this.domCapture.inspect(locator);
     this.assertPageUnchanged(sessionId, targetId);
     return result;
+    });
   }
 
   /** Capture a portable element fingerprint and fallback locators for later recovery. */
   async createHealingSnapshot(locator: Locator): Promise<LocatorHealingSnapshot> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const capture = await this.domCapture.inspect(locator);
     this.assertPageUnchanged(sessionId, targetId);
     return new LocatorSelfHealingEngine().createSnapshot(locator, capture);
+    });
   }
 
   /** Resolve a saved locator snapshot. This method never performs an action. */
   async resolveWithHealing(snapshot: LocatorHealingSnapshot, options: LocatorHealingOptions = {}): Promise<LocatorHealingResult> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const result = await new LocatorSelfHealingEngine().resolve(snapshot, this.locators, options);
     this.assertPageUnchanged(sessionId, targetId);
     return result;
+    });
   }
   async getText(locator: Locator): Promise<string> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const matches = await this.locators.find(locator);
     this.assertPageUnchanged(sessionId, targetId);
     if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}: ${JSON.stringify(locator)}`);
     return matches[0]!.text ?? '';
+    });
   }
   async getAttribute(locator: Locator, attribute: string): Promise<string | null> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const matches = await this.locators.find(locator);
@@ -945,18 +991,21 @@ export class NovaBrowser {
     if (matches.length !== 1) throw new Error(`Expected one element, found ${matches.length}`);
     if (attribute.toLowerCase() === 'value' && matches[0]!.sensitive) return null;
     return matches[0]!.attributes?.[attribute] ?? null;
+    });
   }
   async getTableData(locator: Locator): Promise<string[][]> {
     const expression = `(() => { const l=${JSON.stringify(locator)}; let e; if(l.type==='css')e=document.querySelector(l.value); else if(l.type==='id')e=document.getElementById(l.value); else if(l.type==='xpath')e=document.evaluate(l.value,document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue; else return []; if(!e)throw new Error('Table not found'); return Array.from(e.querySelectorAll('tr')).map(r=>Array.from(r.querySelectorAll('th,td')).map(c=>(c.innerText||c.textContent||'').trim())); })()`;
     return this.evaluate<string[][]>(expression);
   }
   async screenshot(path: string): Promise<void> {
+    return this.runPageOperation(async () => {
     const sessionId = this.sessionId;
     const targetId = this.targetId;
     const result = await this.cdp.send<any>('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true }, sessionId);
     this.assertPageUnchanged(sessionId, targetId);
     const { writeFile } = await import('node:fs/promises');
     await writeFile(path, Buffer.from(result.data, 'base64'));
+    });
   }
   async url(): Promise<string> { return this.evaluate<string>('location.href'); }
   async close(): Promise<void> {
@@ -966,6 +1015,6 @@ export class NovaBrowser {
       if (this.recorder?.isRecording()) await this.recorder.stop().catch(() => undefined);
       await this.cdp.close().catch(() => undefined);
       await this.launcher.close();
-    });
+    }, true);
   }
 }
