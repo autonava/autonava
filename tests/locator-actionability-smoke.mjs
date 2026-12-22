@@ -31,6 +31,7 @@ try {
   await assert.rejects(browser.type({ type: 'id', value: 'disabled-input' }, 'nope', shortWait), /Timed out.*disabled/i);
   await assert.rejects(browser.type({ type: 'id', value: 'hidden-input' }, 'nope', shortWait), /Timed out.*not visible/i);
   await assert.rejects(browser.type({ type: 'id', value: 'not-editable' }, 'nope'), /not an editable/i);
+  await browser.evaluate("document.querySelector('#overlay').remove()");
 
   // A target that becomes visible/enabled should be acted on within the configured deadline.
   await browser.evaluate("setTimeout(() => { document.querySelector('#delayed-visible').style.display = 'inline-block'; }, 120)");
@@ -41,7 +42,7 @@ try {
   assert.equal(await browser.evaluate("document.querySelector('#result').textContent"), 'enabled-ready');
 
   // An overlay that clears shortly after the click is armed must be retried only before dispatch.
-  await browser.evaluate("setTimeout(() => document.querySelector('#overlay').remove(), 120)");
+  await browser.evaluate("(() => { const overlay=document.createElement('div'); overlay.id='temporary-overlay'; Object.assign(overlay.style,{position:'fixed',inset:'0',zIndex:'9999',background:'rgba(0,0,0,.01)'}); document.body.append(overlay); setTimeout(() => overlay.remove(), 120); })()");
   await browser.click({ type: 'id', value: 'visible' }, { timeoutMs: 1500 });
   // Native typing inserts at the current caret; place it at the end for this append assertion.
   await browser.evaluate("(() => { const input = document.querySelector('#editable'); input.focus(); input.setSelectionRange(input.value.length, input.value.length); })()");
