@@ -68,6 +68,9 @@ jobs:
       - name: Run typed error contract tests
         run: node tests/typed-errors-smoke.mjs
 
+      - name: Run CI and release workflow integrity tests
+        run: node tests/release-workflow-smoke.mjs
+
       - name: Run atomic page activation regression tests
         run: node tests/page-activation-rollback-smoke.mjs
 
