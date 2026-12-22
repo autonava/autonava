@@ -62,6 +62,8 @@ export class NovaBrowser {
   private pageTransitionActive = false;
   private pageTransitionWaiters: Array<() => void> = [];
   private closed = false;
+  private executionContextInvalidated = false;
+  private pageContextListeners: Array<() => void> = [];
 
   static async launch(options: NovaLaunchOptions = {}): Promise<NovaBrowser> {
     const browser = new NovaBrowser();
@@ -88,9 +90,33 @@ export class NovaBrowser {
   }
 
   private initializeEngines(): void {
+    for (const off of this.pageContextListeners.splice(0)) off();
+    this.executionContextInvalidated = false;
+    const sessionId = this.sessionId;
+    const frameId = this.mainFrameId;
+    this.pageContextListeners.push(this.cdp.on('Runtime.executionContextsCleared', (_params, eventSessionId) => {
+      if (eventSessionId === sessionId && this.sessionId === sessionId) this.executionContextInvalidated = true;
+    }));
+    this.pageContextListeners.push(this.cdp.on('Page.frameNavigated', (params, eventSessionId) => {
+      const frame = params.frame as { id?: string; parentId?: string } | undefined;
+      if (eventSessionId === sessionId && this.sessionId === sessionId && frame?.id === frameId && !frame.parentId) {
+        this.executionContextInvalidated = true;
+      }
+    }));
     this.locators = new LocatorEngine(this.cdp, this.sessionId, this.contextId);
     this.input = new InputEngine(this.cdp, this.sessionId, this.contextId, this.locators);
     this.domCapture = new DOMCaptureEngine(this.cdp, this.sessionId, this.contextId);
+  }
+
+  /** Rebuild page-bound engines after Chromium destroys the current execution context. */
+  private async ensureExecutionContext(): Promise<void> {
+    if (!this.executionContextInvalidated) return;
+    const sessionId = this.sessionId;
+    const targetId = this.targetId;
+    if (!sessionId || !targetId) throw new Error('No active page is available to recover its execution context');
+    await this.refreshExecutionContext(sessionId);
+    this.assertPageUnchanged(sessionId, targetId);
+    this.initializeEngines();
   }
 
   /**
@@ -112,6 +138,7 @@ export class NovaBrowser {
     if (this.closed) throw new Error('AutoNava browser is closed');
     this.activePageOperations += 1;
     try {
+      await this.ensureExecutionContext();
       return await operation();
     } finally {
       this.activePageOperations -= 1;
@@ -128,6 +155,7 @@ export class NovaBrowser {
     if (this.closed) throw new Error('AutoNava browser is closed');
     this.activeInputActions += 1;
     try {
+      await this.ensureExecutionContext();
       return await action();
     } finally {
       this.activeInputActions -= 1;
@@ -188,6 +216,7 @@ export class NovaBrowser {
     this.mainFrameId = frame.id;
     this.mainFrameLoaderId = frame.loaderId;
     this.contextId = world.executionContextId;
+    this.executionContextInvalidated = false;
   }
 
   private async activatePage(targetId: string): Promise<void> {
