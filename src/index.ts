@@ -19,5 +19,5 @@ export { LocatorSelfHealingEngine } from './dom/LocatorSelfHealingEngine.js';
 export type { LocatorFingerprint, LocatorHealingSnapshot, LocatorHealingAttempt, LocatorHealingOptions, LocatorHealingResult } from './dom/LocatorSelfHealingEngine.js';
 export type { LocatorReviewReport, LocatorReviewItem, LocatorReviewFinding, LocatorSuggestion, LocatorReviewSeverity } from './dom/LocatorReviewEngine.js';
 
-export { AutoNavaError, AutoNavaTimeoutError, AutoNavaBrowserClosedError, AutoNavaTargetClosedError, AutoNavaStrictLocatorError, AutoNavaActionabilityError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaValidationError } from './errors/AutoNavaError.js';
+export { AutoNavaError, AutoNavaTimeoutError, AutoNavaBrowserClosedError, AutoNavaTargetClosedError, AutoNavaStrictLocatorError, AutoNavaActionabilityError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaEvaluationError, AutoNavaValidationError } from './errors/AutoNavaError.js';
 export type { AutoNavaErrorCode, AutoNavaErrorDetails, AutoNavaErrorOptions } from './errors/AutoNavaError.js';
