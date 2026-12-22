@@ -129,9 +129,11 @@ exec sleep 30
     assert.equal(missingBinaryLauncher.process, undefined);
 
     const noPortBrowser = join(fixtureDir, 'fake-chromium-no-port');
+    const timeoutPidMarker = join(fixtureDir, 'timeout.pid');
     await writeFile(
       noPortBrowser,
       `#!/bin/sh
+printf '%s' "$$" > "${timeoutPidMarker}"
 exec sleep 30
 `,
       'utf8'
