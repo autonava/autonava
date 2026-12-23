@@ -109,6 +109,9 @@ jobs:
       - name: Run locator self-healing engine tests
         run: node tests/locator-self-healing-smoke.mjs
 
+      - name: Run AI model and agent testing smoke tests
+        run: node tests/ai-testing-smoke.mjs
+
       - name: Verify clean consumer package installation
         run: node tests/package-consumer-smoke.mjs
 
