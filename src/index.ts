@@ -21,3 +21,6 @@ export type { LocatorReviewReport, LocatorReviewItem, LocatorReviewFinding, Loca
 
 export { AutoNavaError, AutoNavaTimeoutError, AutoNavaBrowserClosedError, AutoNavaTargetClosedError, AutoNavaStrictLocatorError, AutoNavaActionabilityError, AutoNavaNavigationError, AutoNavaProtocolError, AutoNavaEvaluationError, AutoNavaValidationError } from './errors/AutoNavaError.js';
 export type { AutoNavaErrorCode, AutoNavaErrorDetails, AutoNavaErrorOptions } from './errors/AutoNavaError.js';
+
+export { AiTestRunner } from './ai/AiTestRunner.js';
+export type { AiTestAdapter, AiTestInput, AiTestOutput, AiTestCase, AiAssertion, AiAssertionResult, AiTestCaseResult, AiTestRunResult, AiToolCall, AiTokenUsage } from './ai/AiTestRunner.js';
